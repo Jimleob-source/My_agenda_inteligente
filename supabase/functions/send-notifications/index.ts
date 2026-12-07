@@ -31,15 +31,19 @@ serve(async (req) => {
 
     const createdNotifications: any[] = []
 
-    // 1. Escanear asignaciones que vencen en las próximas 24 horas
+    // 1. Escanear asignaciones que inician en las próximas 24 horas
     const { data: assignments } = await supabase
       .from('assignments')
-      .select('id, title, due_at, user_id, status')
+      .select('id, title, start_at, created_by, owner_id, status')
       .neq('status', 'completed')
-      .gte('due_at', now.toISOString())
-      .lte('due_at', in24Hours)
+      .neq('status', 'cancelled')
+      .gte('start_at', now.toISOString())
+      .lte('start_at', in24Hours)
 
     for (const a of assignments || []) {
+      const targetUserId = a.owner_id || a.created_by
+      if (!targetUserId) continue
+
       // Verificar si ya se envió notificación para esta asignación
       const { data: existing } = await supabase
         .from('notifications')
@@ -52,10 +56,10 @@ serve(async (req) => {
         const { data: notif } = await supabase
           .from('notifications')
           .insert({
-            user_id: a.user_id,
+            user_id: targetUserId,
             related_assignment_id: a.id,
             title: `Recordatorio: ${a.title}`,
-            message: `Esta tarea vence próximamente (${new Date(a.due_at).toLocaleTimeString()}).`,
+            message: `Esta actividad inicia próximamente (${new Date(a.start_at).toLocaleTimeString()}).`,
             channel: 'in_app',
             scheduled_at: now.toISOString(),
             sent_at: now.toISOString(),
