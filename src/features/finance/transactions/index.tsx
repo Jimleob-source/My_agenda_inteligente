@@ -1,6 +1,6 @@
-import { format } from 'date-fns'
+import { format, parseISO } from 'date-fns'
 import { es } from 'date-fns/locale'
-import { ArrowDownRight, ArrowUpRight, DollarSign, Plus, Trash2 } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, DollarSign, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useAuth } from '@/app/providers'
@@ -33,9 +33,11 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { formatCurrency } from '@/lib/utils'
+import type { TransactionWithDetails } from '../api/finance-api'
 import {
   useCreateTransaction,
   useDeleteTransaction,
+  useUpdateTransaction,
   useUserAccounts,
   useUserCategories,
   useUserTransactions,
@@ -44,30 +46,56 @@ import {
 export function FinanceTransactionsPage() {
   const { user } = useAuth()
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
 
   // Form state
   const [txType, setTxType] = useState<'income' | 'expense'>('expense')
   const [description, setDescription] = useState('')
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(format(new Date(), 'yyyy-MM-dd'))
-  const [categoryId, setCategoryId] = useState('')
-  const [accountId, setAccountId] = useState('')
+  const [categoryId, setCategoryId] = useState('none')
+  const [accountId, setAccountId] = useState('none')
 
   const { data: transactions = [], isLoading, error } = useUserTransactions(user?.id)
   const { data: categories = [] } = useUserCategories(user?.id)
   const { data: accounts = [] } = useUserAccounts(user?.id)
 
   const createMutation = useCreateTransaction()
+  const updateMutation = useUpdateTransaction()
   const deleteMutation = useDeleteTransaction()
 
+  const isSaving = createMutation.isPending || updateMutation.isPending
   const filteredCategories = categories.filter((c) => c.transaction_type === txType)
 
+  const handleTxTypeChange = (nextType: 'income' | 'expense') => {
+    setTxType(nextType)
+    if (categoryId && categoryId !== 'none') {
+      const selectedCategory = categories.find((c) => c.id === categoryId)
+      if (selectedCategory && selectedCategory.transaction_type !== nextType) {
+        setCategoryId('none')
+      }
+    }
+  }
+
   const handleOpenCreate = () => {
+    setEditingId(null)
+    setTxType('expense')
     setDescription('')
     setAmount('')
     setDate(format(new Date(), 'yyyy-MM-dd'))
-    setCategoryId('')
-    setAccountId('')
+    setCategoryId('none')
+    setAccountId('none')
+    setDialogOpen(true)
+  }
+
+  const handleOpenEdit = (tx: TransactionWithDetails) => {
+    setEditingId(tx.id)
+    setTxType(tx.transaction_type)
+    setDescription(tx.description)
+    setAmount(String(tx.amount))
+    setDate(tx.transaction_date.slice(0, 10))
+    setCategoryId(tx.category_id || 'none')
+    setAccountId(tx.account_id || 'none')
     setDialogOpen(true)
   }
 
@@ -75,30 +103,61 @@ export function FinanceTransactionsPage() {
     e.preventDefault()
     if (!user) return
 
+    const trimmedDescription = description.trim()
+    if (!trimmedDescription) {
+      toast.error('Ingresa una descripción para el movimiento.')
+      return
+    }
+
     const parsedAmount = parseFloat(amount)
     if (isNaN(parsedAmount) || parsedAmount <= 0) {
       toast.error('Ingresa un monto válido mayor a 0.')
       return
     }
 
-    try {
-      await createMutation.mutateAsync({
-        user_id: user.id,
-        transaction_type: txType,
-        description: description.trim(),
-        amount: parsedAmount,
-        transaction_date: date,
-        category_id: categoryId || null,
-        account_id: accountId || null,
-        is_transfer: false,
-      })
+    const resolvedCategoryId = categoryId && categoryId !== 'none' ? categoryId : null
+    const resolvedAccountId = accountId && accountId !== 'none' ? accountId : null
 
-      toast.success(
-        txType === 'income' ? 'Ingreso registrado con éxito.' : 'Gasto registrado con éxito.',
-      )
+    try {
+      if (editingId) {
+        await updateMutation.mutateAsync({
+          id: editingId,
+          updates: {
+            transaction_type: txType,
+            description: trimmedDescription,
+            amount: parsedAmount,
+            transaction_date: date,
+            category_id: resolvedCategoryId,
+            account_id: resolvedAccountId,
+          },
+        })
+        toast.success('Movimiento actualizado con éxito.')
+      } else {
+        await createMutation.mutateAsync({
+          user_id: user.id,
+          transaction_type: txType,
+          description: trimmedDescription,
+          amount: parsedAmount,
+          transaction_date: date,
+          category_id: resolvedCategoryId,
+          account_id: resolvedAccountId,
+          is_transfer: false,
+        })
+
+        toast.success(
+          txType === 'income' ? 'Ingreso registrado con éxito.' : 'Gasto registrado con éxito.',
+        )
+      }
       setDialogOpen(false)
+      setEditingId(null)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Error al registrar el movimiento.')
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : editingId
+            ? 'Error al actualizar el movimiento.'
+            : 'Error al registrar el movimiento.',
+      )
     }
   }
 
@@ -160,7 +219,7 @@ export function FinanceTransactionsPage() {
                 <TableHead>Cuenta</TableHead>
                 <TableHead>Fecha</TableHead>
                 <TableHead className="text-right">Monto</TableHead>
-                <TableHead className="w-12 text-center"></TableHead>
+                <TableHead className="w-20 text-right">Acciones</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -168,7 +227,11 @@ export function FinanceTransactionsPage() {
                 const isIncome = t.transaction_type === 'income'
 
                 return (
-                  <TableRow key={t.id}>
+                  <TableRow
+                    key={t.id}
+                    className="cursor-pointer"
+                    onClick={() => handleOpenEdit(t)}
+                  >
                     <TableCell className="font-medium text-xs flex items-center gap-2">
                       <div
                         className={`flex size-6 shrink-0 items-center justify-center rounded-full ${
@@ -198,7 +261,7 @@ export function FinanceTransactionsPage() {
                       {t.account?.name || 'General'}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground whitespace-nowrap">
-                      {format(new Date(t.transaction_date), "d 'de' MMM, yyyy", { locale: es })}
+                      {format(parseISO(t.transaction_date), "d 'de' MMM, yyyy", { locale: es })}
                     </TableCell>
                     <TableCell
                       className={`text-right text-xs font-semibold whitespace-nowrap tabular-nums ${
@@ -207,16 +270,35 @@ export function FinanceTransactionsPage() {
                     >
                       {isIncome ? '+' : '-'} {formatCurrency(t.amount)}
                     </TableCell>
-                    <TableCell className="text-center">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-7 text-muted-foreground hover:text-destructive"
-                        onClick={() => handleDelete(t.id)}
-                        aria-label="Eliminar movimiento"
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
+                    <TableCell className="text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-muted-foreground hover:text-foreground"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleOpenEdit(t)
+                          }}
+                          aria-label="Editar movimiento"
+                          title="Editar movimiento"
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-muted-foreground hover:text-destructive"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void handleDelete(t.id)
+                          }}
+                          aria-label="Eliminar movimiento"
+                          title="Eliminar movimiento"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 )
@@ -226,13 +308,17 @@ export function FinanceTransactionsPage() {
         </div>
       )}
 
-      {/* Diálogo de Nuevo Movimiento */}
+      {/* Diálogo de Crear / Editar Movimiento */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Registrar movimiento financiero</DialogTitle>
+            <DialogTitle>
+              {editingId ? 'Editar movimiento financiero' : 'Registrar movimiento financiero'}
+            </DialogTitle>
             <DialogDescription>
-              Añade un ingreso o egreso personal a tu control financiero.
+              {editingId
+                ? 'Modifica el tipo, descripción, monto, fecha, categoría o cuenta de este movimiento.'
+                : 'Añade un ingreso o egreso personal a tu control financiero.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -241,7 +327,7 @@ export function FinanceTransactionsPage() {
               <Button
                 type="button"
                 variant={txType === 'expense' ? 'default' : 'outline'}
-                onClick={() => setTxType('expense')}
+                onClick={() => handleTxTypeChange('expense')}
                 className="text-xs"
               >
                 Gasto / Egreso
@@ -249,7 +335,7 @@ export function FinanceTransactionsPage() {
               <Button
                 type="button"
                 variant={txType === 'income' ? 'default' : 'outline'}
-                onClick={() => setTxType('income')}
+                onClick={() => handleTxTypeChange('income')}
                 className="text-xs"
               >
                 Ingreso
@@ -295,9 +381,10 @@ export function FinanceTransactionsPage() {
                 <label className="text-xs font-medium">Categoría</label>
                 <Select value={categoryId} onValueChange={setCategoryId}>
                   <SelectTrigger className="text-xs">
-                    <SelectValue placeholder="Opcional" />
+                    <SelectValue placeholder="Sin categoría" />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="none">Sin categoría</SelectItem>
                     {filteredCategories.map((c) => (
                       <SelectItem key={c.id} value={c.id}>
                         {c.name}
@@ -314,6 +401,7 @@ export function FinanceTransactionsPage() {
                     <SelectValue placeholder="General" />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="none">General (sin cuenta)</SelectItem>
                     {accounts.map((a) => (
                       <SelectItem key={a.id} value={a.id}>
                         {a.name}
@@ -329,12 +417,16 @@ export function FinanceTransactionsPage() {
                 type="button"
                 variant="outline"
                 onClick={() => setDialogOpen(false)}
-                disabled={createMutation.isPending}
+                disabled={isSaving}
               >
                 Cancelar
               </Button>
-              <Button type="submit" disabled={createMutation.isPending}>
-                Guardar movimiento
+              <Button type="submit" disabled={isSaving}>
+                {isSaving
+                  ? 'Guardando...'
+                  : editingId
+                    ? 'Guardar cambios'
+                    : 'Guardar movimiento'}
               </Button>
             </DialogFooter>
           </form>

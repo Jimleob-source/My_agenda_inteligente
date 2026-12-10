@@ -10,6 +10,8 @@ export type FinancialCategoryInsert = Database['public']['Tables']['financial_ca
 export type FinancialTransaction = Database['public']['Tables']['financial_transactions']['Row']
 export type FinancialTransactionInsert =
   Database['public']['Tables']['financial_transactions']['Insert']
+export type FinancialTransactionUpdate =
+  Database['public']['Tables']['financial_transactions']['Update']
 
 export type MonthlyBudget = Database['public']['Tables']['monthly_budgets']['Row']
 export type BudgetCategory = Database['public']['Tables']['budget_categories']['Row']
@@ -169,6 +171,22 @@ export async function createFinancialTransaction(
 ): Promise<FinancialTransaction> {
   const supabase = requireSupabaseClient()
   const { data, error } = await supabase.from('financial_transactions').insert(tx).select().single()
+
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function updateFinancialTransaction(
+  id: string,
+  updates: FinancialTransactionUpdate,
+): Promise<FinancialTransaction> {
+  const supabase = requireSupabaseClient()
+  const { data, error } = await supabase
+    .from('financial_transactions')
+    .update({ ...updates, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select()
+    .single()
 
   if (error) throw new Error(error.message)
   return data

@@ -13,10 +13,12 @@ import {
   getUserSavingsGoals,
   getUserTransactions,
   saveMonthlyBudget,
+  updateFinancialTransaction,
   updateSavingsGoal,
   type FinancialAccountInsert,
   type FinancialCategoryInsert,
   type FinancialTransactionInsert,
+  type FinancialTransactionUpdate,
 } from '../api/finance-api'
 
 export const FINANCE_KEYS = {
@@ -93,6 +95,19 @@ export function useCreateTransaction() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.transactions })
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.summary })
+    },
+  })
+}
+
+export function useUpdateTransaction() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, updates }: { id: string; updates: FinancialTransactionUpdate }) =>
+      updateFinancialTransaction(id, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.transactions })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.summary })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.budget })
     },
   })
 }
