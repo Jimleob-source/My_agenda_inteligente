@@ -3,6 +3,13 @@ import type { Database } from '@/lib/supabase/types'
 
 export type FinancialAccount = Database['public']['Tables']['financial_accounts']['Row']
 export type FinancialAccountInsert = Database['public']['Tables']['financial_accounts']['Insert']
+export type FinancialAccountUpdate = Database['public']['Tables']['financial_accounts']['Update']
+
+export interface FinancialAccountWithBalance extends FinancialAccount {
+  current_balance: number
+  total_income: number
+  total_expenses: number
+}
 
 export type FinancialCategory = Database['public']['Tables']['financial_categories']['Row']
 export type FinancialCategoryInsert = Database['public']['Tables']['financial_categories']['Insert']
@@ -39,9 +46,9 @@ export interface FinancialSummary {
 // 1. CUENTAS FINANCIERAS
 // ==========================================
 
-export async function getUserAccounts(userId: string): Promise<FinancialAccount[]> {
+export async function getUserAccounts(userId: string): Promise<FinancialAccountWithBalance[]> {
   const supabase = requireSupabaseClient()
-  const { data, error } = await supabase
+  const { data: accounts, error } = await supabase
     .from('financial_accounts')
     .select('*')
     .eq('user_id', userId)
@@ -49,7 +56,39 @@ export async function getUserAccounts(userId: string): Promise<FinancialAccount[
     .order('name', { ascending: true })
 
   if (error) throw new Error(error.message)
-  return data || []
+  if (!accounts || accounts.length === 0) return []
+
+  const accountIds = accounts.map((a) => a.id)
+  const { data: txs, error: txError } = await supabase
+    .from('financial_transactions')
+    .select('account_id, amount, transaction_type')
+    .eq('user_id', userId)
+    .in('account_id', accountIds)
+
+  if (txError) throw new Error(txError.message)
+
+  const totalsByAccount = new Map<string, { income: number; expenses: number }>()
+  for (const tx of txs || []) {
+    if (!tx.account_id) continue
+    const prev = totalsByAccount.get(tx.account_id) ?? { income: 0, expenses: 0 }
+    if (tx.transaction_type === 'income') {
+      prev.income += Number(tx.amount)
+    } else if (tx.transaction_type === 'expense') {
+      prev.expenses += Number(tx.amount)
+    }
+    totalsByAccount.set(tx.account_id, prev)
+  }
+
+  return accounts.map((acc) => {
+    const totals = totalsByAccount.get(acc.id) ?? { income: 0, expenses: 0 }
+    const initial = Number(acc.initial_balance || 0)
+    return {
+      ...acc,
+      total_income: totals.income,
+      total_expenses: totals.expenses,
+      current_balance: initial + totals.income - totals.expenses,
+    }
+  })
 }
 
 export async function createFinancialAccount(
@@ -59,6 +98,22 @@ export async function createFinancialAccount(
   const { data, error } = await supabase
     .from('financial_accounts')
     .insert(account)
+    .select()
+    .single()
+
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function updateFinancialAccount(
+  id: string,
+  updates: FinancialAccountUpdate,
+): Promise<FinancialAccount> {
+  const supabase = requireSupabaseClient()
+  const { data, error } = await supabase
+    .from('financial_accounts')
+    .update({ ...updates, updated_at: new Date().toISOString() })
+    .eq('id', id)
     .select()
     .single()
 
@@ -423,15 +478,10 @@ export async function getFinancialOverviewSummary(
     }
   }
 
-  // Saldo total en cuentas
-  const { data: accounts } = await supabase
-    .from('financial_accounts')
-    .select('initial_balance')
-    .eq('user_id', userId)
-    .eq('active', true)
-
-  const totalAccountsBalance = (accounts || []).reduce(
-    (acc, a) => acc + Number(a.initial_balance),
+  // Saldo real consolidado en cuentas activas (saldo inicial + ingresos - gastos)
+  const accountsWithBalances = await getUserAccounts(userId)
+  const totalAccountsBalance = accountsWithBalances.reduce(
+    (acc, a) => acc + Number(a.current_balance),
     0,
   )
 

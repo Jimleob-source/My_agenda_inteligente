@@ -37,15 +37,23 @@ function resolveCurrentTitle(pathname: string): { section: string; label: string
   if (pathname === ROUTES.QUICK_CAPTURE) {
     return { section: 'Captura', label: 'Registro rápido' }
   }
+  let bestMatch: { section: string; label: string; length: number } | null = null
   for (const section of SIDEBAR_NAVIGATION) {
     for (const item of section.items) {
       if (item.href === '/' && pathname === '/') {
         return { section: section.title, label: item.label }
       }
-      if (item.href !== '/' && pathname.startsWith(item.href)) {
-        return { section: section.title, label: item.label }
+      if (
+        item.href !== '/' &&
+        (pathname === item.href || pathname.startsWith(`${item.href}/`)) &&
+        (!bestMatch || item.href.length > bestMatch.length)
+      ) {
+        bestMatch = { section: section.title, label: item.label, length: item.href.length }
       }
     }
+  }
+  if (bestMatch) {
+    return { section: bestMatch.section, label: bestMatch.label }
   }
   return { section: 'Agenda Inteligente', label: 'Panel' }
 }

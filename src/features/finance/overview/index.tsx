@@ -18,6 +18,7 @@ import { PageHeader } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ROUTES } from '@/lib/constants'
 import {
   useFinancialOverviewSummary,
   useUserAccounts,
@@ -107,7 +108,7 @@ export function FinanceOverviewPage() {
               </Button>
             </div>
             <Button asChild size="sm">
-              <Link to="/finance/transactions">
+              <Link to={ROUTES.FINANCE.TRANSACTIONS}>
                 <Plus className="mr-1.5 h-4 w-4" />
                 Nueva transacción
               </Link>
@@ -224,7 +225,7 @@ export function FinanceOverviewPage() {
               </CardDescription>
             </div>
             <Button variant="outline" size="sm" asChild>
-              <Link to="/finance/budget">Gestionar presupuesto</Link>
+              <Link to={ROUTES.FINANCE.BUDGET}>Gestionar presupuesto</Link>
             </Button>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -273,7 +274,7 @@ export function FinanceOverviewPage() {
                   Establece topes mensuales por categoría para controlar tus gastos.
                 </p>
                 <Button size="sm" variant="outline" className="mt-4" asChild>
-                  <Link to="/finance/budget">Definir presupuesto</Link>
+                  <Link to={ROUTES.FINANCE.BUDGET}>Definir presupuesto</Link>
                 </Button>
               </div>
             )}
@@ -288,7 +289,7 @@ export function FinanceOverviewPage() {
               <CardDescription>Saldos disponibles</CardDescription>
             </div>
             <Button variant="ghost" size="sm" asChild>
-              <Link to="/finance/accounts">Ver todas</Link>
+              <Link to={ROUTES.FINANCE.ACCOUNTS}>Ver todas</Link>
             </Button>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -301,7 +302,7 @@ export function FinanceOverviewPage() {
               <div className="py-4 text-center text-sm text-muted-foreground">
                 <p>No tienes cuentas registradas.</p>
                 <Button size="sm" variant="link" asChild className="mt-1">
-                  <Link to="/finance/accounts">Crear primera cuenta</Link>
+                  <Link to={ROUTES.FINANCE.ACCOUNTS}>Crear primera cuenta</Link>
                 </Button>
               </div>
             ) : (
@@ -325,8 +326,8 @@ export function FinanceOverviewPage() {
                       </p>
                     </div>
                   </div>
-                  <span className="font-semibold shrink-0">
-                    {formatCurrency(Number(acc.initial_balance))}
+                  <span className="font-semibold shrink-0 tabular-nums">
+                    {formatCurrency(Number(acc.current_balance))}
                   </span>
                 </div>
               ))
@@ -343,7 +344,7 @@ export function FinanceOverviewPage() {
             <CardDescription>Transacciones registradas recientemente</CardDescription>
           </div>
           <Button variant="outline" size="sm" asChild>
-            <Link to="/finance/transactions">Ver historial completo</Link>
+            <Link to={ROUTES.FINANCE.TRANSACTIONS}>Ver historial completo</Link>
           </Button>
         </CardHeader>
         <CardContent>

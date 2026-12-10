@@ -1,4 +1,4 @@
-import { Banknote, CreditCard, Plus, ShieldCheck, Wallet } from 'lucide-react'
+import { Banknote, CreditCard, Pencil, Plus, ShieldCheck, Wallet } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useAuth } from '@/app/providers'
@@ -23,21 +23,35 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useCreateAccount, useUserAccounts } from '../hooks/use-finance'
+import type { FinancialAccountWithBalance } from '../api/finance-api'
+import { useCreateAccount, useUpdateAccount, useUserAccounts } from '../hooks/use-finance'
+
+const ACCOUNT_TYPE_LABELS: Record<string, string> = {
+  savings: 'Ahorros',
+  checking: 'Corriente',
+  cash: 'Efectivo',
+  wallet: 'Billetera digital',
+  investment: 'Inversión',
+}
 
 export function FinanceAccountsPage() {
   const { user } = useAuth()
   const { data: accounts = [], isLoading } = useUserAccounts(user?.id)
   const createAccountMutation = useCreateAccount()
+  const updateAccountMutation = useUpdateAccount()
 
   const [isOpen, setIsOpen] = useState(false)
+  const [editingAccount, setEditingAccount] = useState<FinancialAccountWithBalance | null>(null)
+  const [balanceMode, setBalanceMode] = useState<'initial' | 'current'>('initial')
   const [name, setName] = useState('')
   const [institution, setInstitution] = useState('')
   const [accountType, setAccountType] = useState('savings')
-  const [balance, setBalance] = useState('')
+  const [balanceInput, setBalanceInput] = useState('')
   const [currency, setCurrency] = useState('COP')
 
-  const totalBalance = accounts.reduce((acc, item) => acc + Number(item.initial_balance || 0), 0)
+  const isSaving = createAccountMutation.isPending || updateAccountMutation.isPending
+
+  const totalBalance = accounts.reduce((acc, item) => acc + Number(item.current_balance || 0), 0)
 
   const formatCurrency = (val: number, curr = 'COP') => {
     return new Intl.NumberFormat('es-CO', {
@@ -47,7 +61,54 @@ export function FinanceAccountsPage() {
     }).format(val)
   }
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleOpenCreate = () => {
+    setEditingAccount(null)
+    setBalanceMode('initial')
+    setName('')
+    setInstitution('')
+    setAccountType('savings')
+    setBalanceInput('')
+    setCurrency('COP')
+    setIsOpen(true)
+  }
+
+  const handleOpenEdit = (acc: FinancialAccountWithBalance) => {
+    setEditingAccount(acc)
+    setBalanceMode('initial')
+    setName(acc.name)
+    setInstitution(acc.institution || '')
+    setAccountType(acc.account_type)
+    setBalanceInput(String(acc.initial_balance ?? 0))
+    setCurrency(acc.currency || 'COP')
+    setIsOpen(true)
+  }
+
+  const handleBalanceModeChange = (nextMode: 'initial' | 'current') => {
+    if (!editingAccount || nextMode === balanceMode) return
+    const netMovements = editingAccount.total_income - editingAccount.total_expenses
+    const currentTyped = Number(balanceInput) || 0
+
+    if (nextMode === 'current') {
+      // Convertir el saldo inicial escrito al saldo disponible equivalente
+      setBalanceInput(String(currentTyped + netMovements))
+    } else {
+      // Convertir el saldo disponible escrito al saldo inicial equivalente
+      setBalanceInput(String(currentTyped - netMovements))
+    }
+    setBalanceMode(nextMode)
+  }
+
+  const netMovementsForEditing = editingAccount
+    ? editingAccount.total_income - editingAccount.total_expenses
+    : 0
+  const typedNumber = Number(balanceInput) || 0
+  const computedInitialBalance =
+    editingAccount && balanceMode === 'current'
+      ? typedNumber - netMovementsForEditing
+      : typedNumber
+  const computedAvailableBalance = computedInitialBalance + netMovementsForEditing
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!user) return
     if (!name.trim()) {
@@ -56,23 +117,40 @@ export function FinanceAccountsPage() {
     }
 
     try {
-      await createAccountMutation.mutateAsync({
-        user_id: user.id,
-        name: name.trim(),
-        institution: institution.trim() || null,
-        account_type: accountType,
-        currency,
-        initial_balance: Number(balance) || 0,
-        active: true,
-      })
+      if (editingAccount) {
+        await updateAccountMutation.mutateAsync({
+          id: editingAccount.id,
+          updates: {
+            name: name.trim(),
+            institution: institution.trim() || null,
+            account_type: accountType,
+            currency,
+            initial_balance: computedInitialBalance,
+          },
+        })
+        toast.success('Cuenta actualizada exitosamente')
+      } else {
+        await createAccountMutation.mutateAsync({
+          user_id: user.id,
+          name: name.trim(),
+          institution: institution.trim() || null,
+          account_type: accountType,
+          currency,
+          initial_balance: Number(balanceInput) || 0,
+          active: true,
+        })
+        toast.success('Cuenta creada exitosamente')
+      }
 
-      toast.success('Cuenta creada exitosamente')
-      setName('')
-      setInstitution('')
-      setBalance('')
       setIsOpen(false)
+      setEditingAccount(null)
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al crear la cuenta'
+      const msg =
+        err instanceof Error
+          ? err.message
+          : editingAccount
+            ? 'Error al actualizar la cuenta'
+            : 'Error al crear la cuenta'
       toast.error(msg)
     }
   }
@@ -94,7 +172,7 @@ export function FinanceAccountsPage() {
         title="Cuentas financieras"
         description="Gestiona tus cuentas bancarias, billeteras digitales y efectivo."
         actions={
-          <Button onClick={() => setIsOpen(true)}>
+          <Button onClick={handleOpenCreate}>
             <Plus className="mr-1.5 h-4 w-4" />
             Nueva cuenta
           </Button>
@@ -116,7 +194,8 @@ export function FinanceAccountsPage() {
               <div className="text-3xl font-bold">{formatCurrency(totalBalance)}</div>
             )}
             <p className="text-xs text-muted-foreground mt-1">
-              Consolidado de {accounts.length} cuentas activas registradas
+              Consolidado disponible de {accounts.length} cuentas activas (saldo inicial + ingresos -
+              gastos)
             </p>
           </CardContent>
         </Card>
@@ -150,7 +229,7 @@ export function FinanceAccountsPage() {
           title="No tienes cuentas registradas"
           description="Crea tu primera cuenta de ahorros, corriente o efectivo para registrar transacciones."
           action={
-            <Button onClick={() => setIsOpen(true)}>
+            <Button onClick={handleOpenCreate}>
               <Plus className="mr-1.5 h-4 w-4" />
               Crear cuenta
             </Button>
@@ -158,50 +237,99 @@ export function FinanceAccountsPage() {
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {accounts.map((acc) => (
-            <Card
-              key={acc.id}
-              className="relative overflow-hidden transition-shadow hover:shadow-md"
-            >
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-primary" />
-              <CardContent className="p-5">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      {getAccountIcon(acc.account_type)}
+          {accounts.map((acc) => {
+            const hasMovements = acc.total_income > 0 || acc.total_expenses > 0
+
+            return (
+              <Card
+                key={acc.id}
+                onClick={() => handleOpenEdit(acc)}
+                className="relative cursor-pointer overflow-hidden transition-shadow hover:shadow-md"
+              >
+                <div className="absolute top-0 left-0 right-0 h-1.5 bg-primary" />
+                <CardContent className="p-5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                        {getAccountIcon(acc.account_type)}
+                      </div>
+                      <div className="min-w-0">
+                        <h4 className="font-semibold text-base truncate">{acc.name}</h4>
+                        <p className="text-xs text-muted-foreground truncate">
+                          {acc.institution || 'Entidad no especificada'}
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="font-semibold text-base">{acc.name}</h4>
-                      <p className="text-xs text-muted-foreground">
-                        {acc.institution || 'Entidad no especificada'}
-                      </p>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Badge variant="outline" className="text-xs">
+                        {ACCOUNT_TYPE_LABELS[acc.account_type] ||
+                          acc.account_type.replace('_', ' ')}
+                      </Badge>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 text-muted-foreground hover:text-foreground"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleOpenEdit(acc)
+                        }}
+                        aria-label={`Editar cuenta ${acc.name}`}
+                        title="Editar cuenta y saldo"
+                      >
+                        <Pencil className="size-3.5" />
+                      </Button>
                     </div>
                   </div>
-                  <Badge variant="outline" className="text-xs capitalize">
-                    {acc.account_type.replace('_', ' ')}
-                  </Badge>
-                </div>
 
-                <div className="mt-5">
-                  <p className="text-xs text-muted-foreground">Saldo inicial</p>
-                  <p className="text-2xl font-bold mt-0.5">
-                    {formatCurrency(Number(acc.initial_balance), acc.currency)}
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                  <div className="mt-5">
+                    <p className="text-xs text-muted-foreground">Saldo disponible</p>
+                    <p
+                      className={`text-2xl font-bold mt-0.5 tabular-nums ${
+                        acc.current_balance < 0
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-foreground'
+                      }`}
+                    >
+                      {formatCurrency(Number(acc.current_balance), acc.currency)}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                      <span>
+                        Inicial: {formatCurrency(Number(acc.initial_balance), acc.currency)}
+                      </span>
+                      {hasMovements ? (
+                        <>
+                          <span>·</span>
+                          <span className="text-emerald-600 dark:text-emerald-400">
+                            +{formatCurrency(acc.total_income, acc.currency)}
+                          </span>
+                          <span className="text-rose-600 dark:text-rose-400">
+                            -{formatCurrency(acc.total_expenses, acc.currency)}
+                          </span>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )
+          })}
         </div>
       )}
 
-      {/* Diálogo Crear Cuenta */}
+      {/* Diálogo Crear / Editar Cuenta */}
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
         <DialogContent className="sm:max-w-md">
-          <form onSubmit={handleCreate}>
+          <form onSubmit={handleSubmit}>
             <DialogHeader>
-              <DialogTitle>Nueva cuenta financiera</DialogTitle>
+              <DialogTitle>
+                {editingAccount ? 'Editar cuenta financiera' : 'Nueva cuenta financiera'}
+              </DialogTitle>
               <DialogDescription>
-                Registra una cuenta de banco, billetera digital o efectivo.
+                {editingAccount
+                  ? 'Actualiza los datos de la cuenta o ajusta su saldo.'
+                  : 'Registra una cuenta de banco, billetera digital o efectivo.'}
               </DialogDescription>
             </DialogHeader>
 
@@ -267,27 +395,86 @@ export function FinanceAccountsPage() {
                 </div>
               </div>
 
-              <div>
+              <div className="space-y-2">
+                {editingAccount &&
+                (editingAccount.total_income > 0 || editingAccount.total_expenses > 0) ? (
+                  <div className="grid grid-cols-2 gap-1.5 rounded-md border bg-muted/30 p-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={balanceMode === 'initial' ? 'default' : 'ghost'}
+                      className="h-7 text-xs"
+                      onClick={() => handleBalanceModeChange('initial')}
+                    >
+                      Editar saldo inicial
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={balanceMode === 'current' ? 'default' : 'ghost'}
+                      className="h-7 text-xs"
+                      onClick={() => handleBalanceModeChange('current')}
+                    >
+                      Fijar saldo actual
+                    </Button>
+                  </div>
+                ) : null}
+
                 <label className="text-xs font-semibold uppercase text-muted-foreground">
-                  Saldo inicial
+                  {editingAccount && balanceMode === 'current'
+                    ? 'Saldo disponible actual deseado'
+                    : 'Saldo inicial'}
                 </label>
                 <Input
                   type="number"
                   step="any"
                   className="mt-1.5"
                   placeholder="0"
-                  value={balance}
-                  onChange={(e) => setBalance(e.target.value)}
+                  value={balanceInput}
+                  onChange={(e) => setBalanceInput(e.target.value)}
                 />
+
+                {editingAccount ? (
+                  <div className="rounded-md border border-border bg-muted/20 p-2.5 text-xs text-muted-foreground space-y-1">
+                    <div className="flex justify-between">
+                      <span>Saldo inicial guardado:</span>
+                      <span className="font-medium text-foreground">
+                        {formatCurrency(computedInitialBalance, currency)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Movimientos (+ingresos / -gastos):</span>
+                      <span className="font-medium text-foreground">
+                        {netMovementsForEditing >= 0 ? '+' : ''}
+                        {formatCurrency(netMovementsForEditing, currency)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between border-t border-border pt-1">
+                      <span className="font-medium text-foreground">Saldo disponible final:</span>
+                      <span className="font-semibold text-foreground">
+                        {formatCurrency(computedAvailableBalance, currency)}
+                      </span>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </div>
 
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsOpen(false)}
+                disabled={isSaving}
+              >
                 Cancelar
               </Button>
-              <Button type="submit" disabled={createAccountMutation.isPending}>
-                {createAccountMutation.isPending ? 'Guardando...' : 'Crear cuenta'}
+              <Button type="submit" disabled={isSaving}>
+                {isSaving
+                  ? 'Guardando...'
+                  : editingAccount
+                    ? 'Guardar cambios'
+                    : 'Crear cuenta'}
               </Button>
             </DialogFooter>
           </form>

@@ -13,9 +13,11 @@ import {
   getUserSavingsGoals,
   getUserTransactions,
   saveMonthlyBudget,
+  updateFinancialAccount,
   updateFinancialTransaction,
   updateSavingsGoal,
   type FinancialAccountInsert,
+  type FinancialAccountUpdate,
   type FinancialCategoryInsert,
   type FinancialTransactionInsert,
   type FinancialTransactionUpdate,
@@ -45,6 +47,19 @@ export function useCreateAccount() {
     mutationFn: (acc: FinancialAccountInsert) => createFinancialAccount(acc),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.accounts })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.summary })
+    },
+  })
+}
+
+export function useUpdateAccount() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, updates }: { id: string; updates: FinancialAccountUpdate }) =>
+      updateFinancialAccount(id, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.accounts })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.transactions })
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.summary })
     },
   })
@@ -94,7 +109,9 @@ export function useCreateTransaction() {
     mutationFn: (tx: FinancialTransactionInsert) => createFinancialTransaction(tx),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.transactions })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.accounts })
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.summary })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.budget })
     },
   })
 }
@@ -106,6 +123,7 @@ export function useUpdateTransaction() {
       updateFinancialTransaction(id, updates),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.transactions })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.accounts })
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.summary })
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.budget })
     },
@@ -118,7 +136,9 @@ export function useDeleteTransaction() {
     mutationFn: (id: string) => deleteFinancialTransaction(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.transactions })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.accounts })
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.summary })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.budget })
     },
   })
 }
