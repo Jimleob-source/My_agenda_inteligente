@@ -1,8 +1,26 @@
-import { CreditCard as CreditCardIcon, Plus, Receipt, ShieldCheck, ShoppingBag } from 'lucide-react'
+import {
+  CreditCard as CreditCardIcon,
+  Pencil,
+  Plus,
+  Receipt,
+  ShieldCheck,
+  ShoppingBag,
+  Trash2,
+} from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useAuth } from '@/app/providers'
 import { EmptyState, PageHeader } from '@/components/shared'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -16,28 +34,37 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import type { CreditCard } from '../api/debts-cards-api'
 import {
   useCreateCardPurchase,
   useCreateCreditCard,
   useCreditCardPurchases,
+  useDeleteCreditCard,
+  useUpdateCreditCard,
   useUserCreditCards,
 } from '../hooks/use-debts-cards'
-import type { CreditCard } from '../api/debts-cards-api'
 
 export function FinanceCreditCardsPage() {
   const { user } = useAuth()
   const { data: cards = [], isLoading } = useUserCreditCards(user?.id)
   const createCardMutation = useCreateCreditCard()
+  const updateCardMutation = useUpdateCreditCard()
+  const deleteCardMutation = useDeleteCreditCard()
   const createPurchaseMutation = useCreateCardPurchase()
 
-  // Modal Crear Tarjeta
+  // Modal Crear / Editar Tarjeta
   const [isCardOpen, setIsCardOpen] = useState(false)
+  const [editingCard, setEditingCard] = useState<CreditCard | null>(null)
+  const [cardToDelete, setCardToDelete] = useState<CreditCard | null>(null)
   const [name, setName] = useState('')
   const [institution, setInstitution] = useState('')
   const [lastFour, setLastFour] = useState('')
   const [creditLimit, setCreditLimit] = useState('')
+  const [currentDebt, setCurrentDebt] = useState('')
   const [cutoffDay, setCutoffDay] = useState('18')
   const [paymentDay, setPaymentDay] = useState('5')
+
+  const isSavingCard = createCardMutation.isPending || updateCardMutation.isPending
 
   // Modal Nueva Compra
   const [isPurchaseOpen, setIsPurchaseOpen] = useState(false)
@@ -63,7 +90,31 @@ export function FinanceCreditCardsPage() {
   const totalCardDebt = cards.reduce((acc, c) => acc + Number(c.current_balance || 0), 0)
   const totalLimit = cards.reduce((acc, c) => acc + Number(c.credit_limit || 0), 0)
 
-  const handleCreateCard = async (e: React.FormEvent) => {
+  const handleOpenCreateCard = () => {
+    setEditingCard(null)
+    setName('')
+    setInstitution('')
+    setLastFour('')
+    setCreditLimit('')
+    setCurrentDebt('')
+    setCutoffDay('18')
+    setPaymentDay('5')
+    setIsCardOpen(true)
+  }
+
+  const handleOpenEditCard = (card: CreditCard) => {
+    setEditingCard(card)
+    setName(card.name)
+    setInstitution(card.institution || '')
+    setLastFour(card.last_four || '')
+    setCreditLimit(card.credit_limit !== null ? String(card.credit_limit) : '')
+    setCurrentDebt(String(card.current_balance ?? 0))
+    setCutoffDay(card.cutoff_day !== null ? String(card.cutoff_day) : '')
+    setPaymentDay(card.payment_day !== null ? String(card.payment_day) : '')
+    setIsCardOpen(true)
+  }
+
+  const handleSaveCard = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!user) return
     if (!name.trim()) {
@@ -71,27 +122,77 @@ export function FinanceCreditCardsPage() {
       return
     }
 
-    try {
-      await createCardMutation.mutateAsync({
-        user_id: user.id,
-        name: name.trim(),
-        institution: institution.trim() || null,
-        last_four: lastFour.trim() ? lastFour.trim().slice(-4) : null,
-        credit_limit: creditLimit ? Number(creditLimit) : null,
-        current_balance: 0,
-        cutoff_day: cutoffDay ? Number(cutoffDay) : null,
-        payment_day: paymentDay ? Number(paymentDay) : null,
-        active: true,
-      })
+    const parsedCutoff = cutoffDay.trim() ? Number(cutoffDay) : null
+    if (
+      parsedCutoff !== null &&
+      (!Number.isInteger(parsedCutoff) || parsedCutoff < 1 || parsedCutoff > 31)
+    ) {
+      toast.error('El día de corte debe ser un número entre 1 y 31')
+      return
+    }
 
-      toast.success('Tarjeta de crédito agregada')
-      setName('')
-      setInstitution('')
-      setLastFour('')
-      setCreditLimit('')
+    const parsedPayment = paymentDay.trim() ? Number(paymentDay) : null
+    if (
+      parsedPayment !== null &&
+      (!Number.isInteger(parsedPayment) || parsedPayment < 1 || parsedPayment > 31)
+    ) {
+      toast.error('El día límite de pago debe ser un número entre 1 y 31')
+      return
+    }
+
+    const parsedDebt = currentDebt.trim() ? Math.max(0, Number(currentDebt) || 0) : 0
+
+    try {
+      if (editingCard) {
+        await updateCardMutation.mutateAsync({
+          id: editingCard.id,
+          updates: {
+            name: name.trim(),
+            institution: institution.trim() || null,
+            last_four: lastFour.trim() ? lastFour.trim().slice(-4) : null,
+            credit_limit: creditLimit.trim() ? Number(creditLimit) : null,
+            current_balance: parsedDebt,
+            cutoff_day: parsedCutoff,
+            payment_day: parsedPayment,
+          },
+        })
+        toast.success('Tarjeta de crédito actualizada')
+      } else {
+        await createCardMutation.mutateAsync({
+          user_id: user.id,
+          name: name.trim(),
+          institution: institution.trim() || null,
+          last_four: lastFour.trim() ? lastFour.trim().slice(-4) : null,
+          credit_limit: creditLimit.trim() ? Number(creditLimit) : null,
+          current_balance: parsedDebt,
+          cutoff_day: parsedCutoff,
+          payment_day: parsedPayment,
+          active: true,
+        })
+        toast.success('Tarjeta de crédito agregada')
+      }
+
       setIsCardOpen(false)
+      setEditingCard(null)
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al registrar tarjeta'
+      const msg =
+        err instanceof Error
+          ? err.message
+          : editingCard
+            ? 'Error al actualizar tarjeta'
+            : 'Error al registrar tarjeta'
+      toast.error(msg)
+    }
+  }
+
+  const handleConfirmDeleteCard = async () => {
+    if (!cardToDelete) return
+    try {
+      await deleteCardMutation.mutateAsync(cardToDelete.id)
+      toast.success('Tarjeta de crédito eliminada')
+      setCardToDelete(null)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error al eliminar la tarjeta'
       toast.error(msg)
     }
   }
@@ -136,7 +237,7 @@ export function FinanceCreditCardsPage() {
         title="Tarjetas de crédito"
         description="Líneas de crédito rotativo, compras diferidas en cuotas, cupos y fechas de corte."
         actions={
-          <Button onClick={() => setIsCardOpen(true)}>
+          <Button onClick={handleOpenCreateCard}>
             <Plus className="mr-1.5 h-4 w-4" />
             Nueva tarjeta
           </Button>
@@ -209,7 +310,7 @@ export function FinanceCreditCardsPage() {
           title="No tienes tarjetas de crédito registradas"
           description="Agrega tus tarjetas para proyectar cuotas diferidas y controlar tus fechas de corte y pago."
           action={
-            <Button onClick={() => setIsCardOpen(true)}>
+            <Button onClick={handleOpenCreateCard}>
               <Plus className="mr-1.5 h-4 w-4" />
               Agregar tarjeta
             </Button>
@@ -230,21 +331,45 @@ export function FinanceCreditCardsPage() {
               >
                 <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-blue-600 to-indigo-600" />
                 <CardHeader className="pb-3">
-                  <div className="flex items-start justify-between">
-                    <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
                       <CardTitle className="text-base font-semibold flex items-center gap-1.5">
-                        {c.name}
+                        <span className="truncate">{c.name}</span>
                         {c.last_four && (
-                          <span className="text-xs font-mono text-muted-foreground">
+                          <span className="text-xs font-mono text-muted-foreground shrink-0">
                             (•••• {c.last_four})
                           </span>
                         )}
                       </CardTitle>
-                      <CardDescription className="text-xs">
+                      <CardDescription className="text-xs truncate">
                         {c.institution || 'Entidad no especificada'}
                       </CardDescription>
                     </div>
-                    <Badge variant="outline">{usagePct}% cupo</Badge>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <Badge variant="outline">{usagePct}% cupo</Badge>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 text-muted-foreground hover:text-foreground"
+                        onClick={() => handleOpenEditCard(c)}
+                        aria-label={`Editar tarjeta ${c.name}`}
+                        title="Editar corte, pago, cupo o deuda"
+                      >
+                        <Pencil className="size-3.5" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7 text-muted-foreground hover:text-destructive"
+                        onClick={() => setCardToDelete(c)}
+                        aria-label={`Eliminar tarjeta ${c.name}`}
+                        title="Eliminar tarjeta"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    </div>
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -302,14 +427,18 @@ export function FinanceCreditCardsPage() {
         </div>
       )}
 
-      {/* Modal Crear Tarjeta */}
+      {/* Modal Crear / Editar Tarjeta */}
       <Dialog open={isCardOpen} onOpenChange={setIsCardOpen}>
         <DialogContent className="sm:max-w-md">
-          <form onSubmit={handleCreateCard}>
+          <form onSubmit={handleSaveCard}>
             <DialogHeader>
-              <DialogTitle>Nueva tarjeta de crédito</DialogTitle>
+              <DialogTitle>
+                {editingCard ? 'Editar tarjeta de crédito' : 'Nueva tarjeta de crédito'}
+              </DialogTitle>
               <DialogDescription>
-                Registra tu tarjeta para calcular cupos y proyección de cuotas.
+                {editingCard
+                  ? 'Modifica el día de corte, día de pago, cupo, deuda actual o datos de la tarjeta.'
+                  : 'Registra tu tarjeta para calcular cupos y proyección de cuotas.'}
               </DialogDescription>
             </DialogHeader>
 
@@ -354,24 +483,42 @@ export function FinanceCreditCardsPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="text-xs font-semibold uppercase text-muted-foreground">
-                  Cupo de crédito total (COP)
-                </label>
-                <Input
-                  type="number"
-                  step="any"
-                  className="mt-1"
-                  placeholder="0"
-                  value={creditLimit}
-                  onChange={(e) => setCreditLimit(e.target.value)}
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold uppercase text-muted-foreground">
+                    Cupo total (COP)
+                  </label>
+                  <Input
+                    type="number"
+                    step="any"
+                    min="0"
+                    className="mt-1"
+                    placeholder="0"
+                    value={creditLimit}
+                    onChange={(e) => setCreditLimit(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold uppercase text-muted-foreground">
+                    Deuda actual (COP)
+                  </label>
+                  <Input
+                    type="number"
+                    step="any"
+                    min="0"
+                    className="mt-1"
+                    placeholder="0"
+                    value={currentDebt}
+                    onChange={(e) => setCurrentDebt(e.target.value)}
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
-                    Día de corte
+                    Día de corte (1 - 31)
                   </label>
                   <Input
                     type="number"
@@ -386,7 +533,7 @@ export function FinanceCreditCardsPage() {
 
                 <div>
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
-                    Día límite de pago
+                    Día límite de pago (1 - 31)
                   </label>
                   <Input
                     type="number"
@@ -402,16 +549,51 @@ export function FinanceCreditCardsPage() {
             </div>
 
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsCardOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsCardOpen(false)}
+                disabled={isSavingCard}
+              >
                 Cancelar
               </Button>
-              <Button type="submit" disabled={createCardMutation.isPending}>
-                {createCardMutation.isPending ? 'Guardando...' : 'Crear tarjeta'}
+              <Button type="submit" disabled={isSavingCard}>
+                {isSavingCard
+                  ? 'Guardando...'
+                  : editingCard
+                    ? 'Guardar cambios'
+                    : 'Crear tarjeta'}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Confirmación Eliminar Tarjeta */}
+      <AlertDialog
+        open={Boolean(cardToDelete)}
+        onOpenChange={(open) => !open && setCardToDelete(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar tarjeta de crédito?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Se eliminará la tarjeta <strong>{cardToDelete?.name}</strong> junto con sus compras y
+              cuotas registradas. Esta acción no se puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteCardMutation.isPending}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDeleteCard}
+              disabled={deleteCardMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteCardMutation.isPending ? 'Eliminando...' : 'Eliminar'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Modal Registrar Compra Diferida */}
       <Dialog open={isPurchaseOpen} onOpenChange={setIsPurchaseOpen}>

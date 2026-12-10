@@ -5,6 +5,7 @@ import {
   createDebt,
   createPaymentObligation,
   createRecurringObligation,
+  deleteCreditCard,
   getCreditCardPurchases,
   getDebtPayments,
   getFinancialReportsData,
@@ -14,9 +15,11 @@ import {
   getUserRecurringObligations,
   payObligation,
   recordDebtPayment,
+  updateCreditCard,
   updateRecurringObligation,
   type CreditCardInsert,
   type CreditCardPurchaseInsert,
+  type CreditCardUpdate,
   type DebtInsert,
   type DebtPaymentInsert,
   type ObligationPaymentInsert,
@@ -100,6 +103,27 @@ export function useCreateCreditCard() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (c: CreditCardInsert) => createCreditCard(c),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: DEBT_CARD_KEYS.cards })
+    },
+  })
+}
+
+export function useUpdateCreditCard() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, updates }: { id: string; updates: CreditCardUpdate }) =>
+      updateCreditCard(id, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: DEBT_CARD_KEYS.cards })
+    },
+  })
+}
+
+export function useDeleteCreditCard() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => deleteCreditCard(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: DEBT_CARD_KEYS.cards })
     },

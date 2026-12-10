@@ -8,6 +8,7 @@ export type DebtPaymentInsert = Database['public']['Tables']['debt_payments']['I
 
 export type CreditCard = Database['public']['Tables']['credit_cards']['Row']
 export type CreditCardInsert = Database['public']['Tables']['credit_cards']['Insert']
+export type CreditCardUpdate = Database['public']['Tables']['credit_cards']['Update']
 export type CreditCardPurchase = Database['public']['Tables']['credit_card_purchases']['Row']
 export type CreditCardPurchaseInsert =
   Database['public']['Tables']['credit_card_purchases']['Insert']
@@ -108,6 +109,24 @@ export async function createCreditCard(card: CreditCardInsert): Promise<CreditCa
   const { data, error } = await supabase.from('credit_cards').insert(card).select().single()
   if (error) throw new Error(error.message)
   return data
+}
+
+export async function updateCreditCard(id: string, updates: CreditCardUpdate): Promise<CreditCard> {
+  const supabase = requireSupabaseClient()
+  const { data, error } = await supabase
+    .from('credit_cards')
+    .update({ ...updates, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select()
+    .single()
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function deleteCreditCard(id: string): Promise<void> {
+  const supabase = requireSupabaseClient()
+  const { error } = await supabase.from('credit_cards').delete().eq('id', id)
+  if (error) throw new Error(error.message)
 }
 
 export async function getCreditCardPurchases(
