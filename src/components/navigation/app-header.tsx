@@ -5,6 +5,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
   Settings,
   Sun,
   User,
@@ -29,9 +30,13 @@ export interface AppHeaderProps {
   sidebarCollapsed: boolean
   onToggleSidebar: () => void
   onOpenMobileMenu: () => void
+  onOpenQuickCapture?: () => void
 }
 
 function resolveCurrentTitle(pathname: string): { section: string; label: string } {
+  if (pathname === ROUTES.QUICK_CAPTURE) {
+    return { section: 'Captura', label: 'Registro rápido' }
+  }
   for (const section of SIDEBAR_NAVIGATION) {
     for (const item of section.items) {
       if (item.href === '/' && pathname === '/') {
@@ -45,7 +50,12 @@ function resolveCurrentTitle(pathname: string): { section: string; label: string
   return { section: 'Agenda Inteligente', label: 'Panel' }
 }
 
-export function AppHeader({ sidebarCollapsed, onToggleSidebar, onOpenMobileMenu }: AppHeaderProps) {
+export function AppHeader({
+  sidebarCollapsed,
+  onToggleSidebar,
+  onOpenMobileMenu,
+  onOpenQuickCapture,
+}: AppHeaderProps) {
   const location = useLocation()
   const navigate = useNavigate()
   const { user, isPreviewMode, signOut } = useAuth()
@@ -106,6 +116,23 @@ export function AppHeader({ sidebarCollapsed, onToggleSidebar, onOpenMobileMenu 
       </div>
 
       <div className="flex items-center gap-1.5">
+        {onOpenQuickCapture ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={onOpenQuickCapture}
+            className="gap-1.5 px-2.5 text-xs"
+            aria-label="Abrir registro rápido"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Registro rápido</span>
+            <kbd className="hidden rounded border border-border bg-background px-1 py-0.5 font-mono text-[10px] text-muted-foreground md:inline-block">
+              Ctrl+K
+            </kbd>
+          </Button>
+        ) : null}
+
         {isPreviewMode ? (
           <Badge
             variant="outline"

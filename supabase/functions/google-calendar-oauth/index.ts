@@ -95,8 +95,21 @@ Deno.serve(async (req: Request) => {
         // No bloqueante
       }
 
-      // Guardar o actualizar conexión en `calendar_connections`
+      // Guardar o actualizar conexión en `calendar_connections` preservando refresh_token previo si Google no envía uno nuevo
       const expiresAt = new Date(Date.now() + (tokenData.expires_in || 3600) * 1000).toISOString()
+
+      let refreshSecretRef: string | null = tokenData.refresh_token || null
+      if (!refreshSecretRef) {
+        const { data: existingConnection } = await supabaseClient
+          .from('calendar_connections')
+          .select('refresh_secret_ref')
+          .eq('user_id', user.id)
+          .eq('provider', 'google')
+          .eq('calendar_id', 'primary')
+          .maybeSingle()
+
+        refreshSecretRef = existingConnection?.refresh_secret_ref || null
+      }
 
       const { data: connection, error: dbError } = await supabaseClient
         .from('calendar_connections')
@@ -110,7 +123,7 @@ Deno.serve(async (req: Request) => {
             token_expires_at: expiresAt,
             // Guardamos referencias a tokens (en producción puede integrarse con Supabase Vault)
             access_secret_ref: tokenData.access_token,
-            refresh_secret_ref: tokenData.refresh_token || null,
+            refresh_secret_ref: refreshSecretRef,
             updated_at: new Date().toISOString(),
           },
           { onConflict: 'user_id,provider,calendar_id' },

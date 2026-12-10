@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  createDefaultExpenseCategories,
   createFinancialAccount,
   createFinancialCategory,
   createFinancialTransaction,
@@ -60,6 +61,16 @@ export function useCreateCategory() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (cat: FinancialCategoryInsert) => createFinancialCategory(cat),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.categories })
+    },
+  })
+}
+
+export function useCreateDefaultExpenseCategories() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (userId: string) => createDefaultExpenseCategories(userId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.categories })
     },

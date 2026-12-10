@@ -5,6 +5,7 @@ import {
   getActiveGoogleConnection,
   getGoogleAuthUrl,
   getUserCalendarSyncs,
+  resetAssignmentCalendarSync,
   syncAssignmentToGoogle,
 } from '../api/gcal-api'
 
@@ -56,6 +57,23 @@ export function useSyncAssignment() {
   return useMutation({
     mutationFn: (assignmentId: string) => syncAssignmentToGoogle(assignmentId),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['assignments'] })
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: GCAL_SYNCS_QUERY_KEY })
+    },
+  })
+}
+
+export function useResetAndResyncAssignment() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (assignmentId: string) => {
+      await resetAssignmentCalendarSync(assignmentId)
+      return syncAssignmentToGoogle(assignmentId)
+    },
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: GCAL_SYNCS_QUERY_KEY })
       queryClient.invalidateQueries({ queryKey: ['assignments'] })
     },

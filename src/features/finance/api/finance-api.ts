@@ -94,6 +94,33 @@ export async function createFinancialCategory(
   return data
 }
 
+const DEFAULT_EXPENSE_CATEGORIES = [
+  { name: 'Alimentación', color: '#10b981' },
+  { name: 'Vivienda y arriendo', color: '#3b82f6' },
+  { name: 'Transporte', color: '#f59e0b' },
+  { name: 'Servicios públicos', color: '#06b6d4' },
+  { name: 'Salud', color: '#ef4444' },
+  { name: 'Entretenimiento', color: '#8b5cf6' },
+  { name: 'Educación', color: '#ec4899' },
+  { name: 'Otros gastos', color: '#64748b' },
+] as const
+
+export async function createDefaultExpenseCategories(userId: string): Promise<FinancialCategory[]> {
+  const supabase = requireSupabaseClient()
+  const payload: FinancialCategoryInsert[] = DEFAULT_EXPENSE_CATEGORIES.map((cat) => ({
+    user_id: userId,
+    name: cat.name,
+    transaction_type: 'expense',
+    color: cat.color,
+    is_default: true,
+  }))
+
+  const { data, error } = await supabase.from('financial_categories').insert(payload).select()
+
+  if (error) throw new Error(error.message)
+  return data || []
+}
+
 // ==========================================
 // 3. TRANSACCIONES (INGRESOS Y GASTOS)
 // ==========================================
@@ -157,17 +184,42 @@ export async function deleteFinancialTransaction(id: string): Promise<void> {
 // 4. PRESUPUESTOS MENSUALES
 // ==========================================
 
+/**
+ * Normaliza un mes en formato "YYYY-MM" o "YYYY-MM-DD" a fechas válidas de PostgreSQL (`date`).
+ */
+function getMonthDateBounds(monthStr: string): {
+  monthDate: string
+  startOfMonth: string
+  endOfMonth: string
+} {
+  const [yearPart, monthPart] = monthStr.slice(0, 7).split('-')
+  const year = Number(yearPart)
+  const month = Number(monthPart)
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    throw new Error(`Formato de mes inválido: "${monthStr}"`)
+  }
+  const monthPadded = String(month).padStart(2, '0')
+  const lastDay = new Date(year, month, 0).getDate()
+  const firstDayStr = `${yearPart}-${monthPadded}-01`
+  return {
+    monthDate: firstDayStr,
+    startOfMonth: firstDayStr,
+    endOfMonth: `${yearPart}-${monthPadded}-${String(lastDay).padStart(2, '0')}`,
+  }
+}
+
 export async function getMonthlyBudget(
   userId: string,
   monthStr: string, // YYYY-MM
 ): Promise<BudgetWithCategories | null> {
   const supabase = requireSupabaseClient()
+  const { monthDate } = getMonthDateBounds(monthStr)
 
   const { data: budget, error } = await supabase
     .from('monthly_budgets')
     .select('*')
     .eq('user_id', userId)
-    .eq('month', monthStr)
+    .eq('month', monthDate)
     .maybeSingle()
 
   if (error) throw new Error(error.message)
@@ -205,14 +257,17 @@ export async function saveMonthlyBudget(
   categoryAllocations: { categoryId: string; amount: number }[] = [],
 ): Promise<MonthlyBudget> {
   const supabase = requireSupabaseClient()
+  const { monthDate } = getMonthDateBounds(monthStr)
 
   // Upsert en monthly_budgets
-  const { data: existing } = await supabase
+  const { data: existing, error: lookupError } = await supabase
     .from('monthly_budgets')
     .select('id')
     .eq('user_id', userId)
-    .eq('month', monthStr)
+    .eq('month', monthDate)
     .maybeSingle()
+
+  if (lookupError) throw new Error(lookupError.message)
 
   let budget: MonthlyBudget
 
@@ -235,7 +290,7 @@ export async function saveMonthlyBudget(
       .from('monthly_budgets')
       .insert({
         user_id: userId,
-        month: monthStr,
+        month: monthDate,
         name,
         total_amount: totalAmount,
       })
@@ -246,17 +301,30 @@ export async function saveMonthlyBudget(
     budget = data
   }
 
-  // Actualizar categorías
-  if (categoryAllocations.length > 0) {
-    await supabase.from('budget_categories').delete().eq('budget_id', budget.id)
+  // Sincronizar categorías asignadas (siempre limpiar primero para reflejar eliminaciones)
+  const { error: delError } = await supabase
+    .from('budget_categories')
+    .delete()
+    .eq('budget_id', budget.id)
 
-    const catPayloads = categoryAllocations.map((a) => ({
+  if (delError) throw new Error(delError.message)
+
+  const uniqueAllocations = new Map<string, number>()
+  for (const allocation of categoryAllocations) {
+    if (allocation.categoryId) {
+      uniqueAllocations.set(allocation.categoryId, allocation.amount)
+    }
+  }
+
+  if (uniqueAllocations.size > 0) {
+    const catPayloads = Array.from(uniqueAllocations.entries()).map(([categoryId, amount]) => ({
       budget_id: budget.id,
-      category_id: a.categoryId,
-      allocated_amount: a.amount,
+      category_id: categoryId,
+      allocated_amount: amount,
     }))
 
-    await supabase.from('budget_categories').insert(catPayloads)
+    const { error: insError } = await supabase.from('budget_categories').insert(catPayloads)
+    if (insError) throw new Error(insError.message)
   }
 
   return budget
@@ -315,8 +383,7 @@ export async function getFinancialOverviewSummary(
 ): Promise<FinancialSummary> {
   const supabase = requireSupabaseClient()
 
-  const startOfMonth = `${monthStr}-01`
-  const endOfMonth = `${monthStr}-31`
+  const { monthDate, startOfMonth, endOfMonth } = getMonthDateBounds(monthStr)
 
   // Transacciones del mes
   const { data: txs } = await supabase
@@ -355,7 +422,7 @@ export async function getFinancialOverviewSummary(
     .from('monthly_budgets')
     .select('total_amount')
     .eq('user_id', userId)
-    .eq('month', monthStr)
+    .eq('month', monthDate)
     .maybeSingle()
 
   const monthlyBudgetLimit = budget ? Number(budget.total_amount) : 0

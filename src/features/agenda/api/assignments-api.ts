@@ -128,3 +128,23 @@ export async function deleteAssignment(id: string): Promise<void> {
     throw new Error(error.message)
   }
 }
+
+/**
+ * Elimina múltiples asignaciones por lotes de IDs.
+ */
+export async function deleteAllAssignments(ids: string[]): Promise<number> {
+  if (ids.length === 0) return 0
+
+  const supabase = requireSupabaseClient()
+  const batchSize = 100
+
+  for (let i = 0; i < ids.length; i += batchSize) {
+    const chunk = ids.slice(i, i + batchSize)
+    const { error } = await supabase.from('assignments').delete().in('id', chunk)
+    if (error) {
+      throw new Error(error.message)
+    }
+  }
+
+  return ids.length
+}

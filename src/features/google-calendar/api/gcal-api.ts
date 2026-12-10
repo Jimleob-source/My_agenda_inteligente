@@ -93,6 +93,25 @@ export async function disconnectGoogleCalendar(connectionId: string): Promise<vo
   }
 }
 
+function extractGoogleErrorDetail(rawError: string): string {
+  const jsonStart = rawError.indexOf('{')
+  if (jsonStart !== -1) {
+    try {
+      const parsed = JSON.parse(rawError.slice(jsonStart)) as {
+        error?: { code?: number; message?: string }
+      }
+      if (parsed?.error?.message) {
+        return parsed.error.code
+          ? `Google (${parsed.error.code}): ${parsed.error.message}`
+          : parsed.error.message
+      }
+    } catch {
+      // Ignorar si no es JSON válido
+    }
+  }
+  return rawError
+}
+
 /**
  * Dispara la sincronización de una asignación con Google Calendar.
  */
@@ -105,8 +124,26 @@ export async function syncAssignmentToGoogle(assignmentId: string): Promise<stri
 
   if (error) {
     const message = (error as { context?: { json?: () => Promise<{ error?: string }> } }).context
-      ? await (error as { context: { json: () => Promise<{ error?: string }> } }).context.json().then(j => j.error).catch(() => error.message)
+      ? await (error as { context: { json: () => Promise<{ error?: string }> } }).context
+          .json()
+          .then((j) => j.error)
+          .catch(() => error.message)
       : error.message
+
+    if (!message || message === 'Error en la sincronización con Google Calendar.') {
+      const { data: syncRow } = await supabase
+        .from('calendar_syncs')
+        .select('error_message')
+        .eq('assignment_id', assignmentId)
+        .order('updated_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (syncRow?.error_message) {
+        throw new Error(extractGoogleErrorDetail(syncRow.error_message))
+      }
+    }
+
     throw new Error(message || error.message)
   }
 
@@ -115,6 +152,34 @@ export async function syncAssignmentToGoogle(assignmentId: string): Promise<stri
   }
 
   return data.externalEventId
+}
+
+/**
+ * Elimina o limpia la referencia previa en `calendar_syncs` para forzar la creación de un evento nuevo en Google Calendar.
+ */
+export async function resetAssignmentCalendarSync(assignmentId: string): Promise<void> {
+  const supabase = requireSupabaseClient()
+
+  const { error: deleteError } = await supabase
+    .from('calendar_syncs')
+    .delete()
+    .eq('assignment_id', assignmentId)
+
+  if (deleteError) {
+    const { error: updateError } = await supabase
+      .from('calendar_syncs')
+      .update({
+        external_event_id: null,
+        status: 'pending',
+        error_message: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('assignment_id', assignmentId)
+
+    if (updateError) {
+      throw new Error(updateError.message)
+    }
+  }
 }
 
 /**

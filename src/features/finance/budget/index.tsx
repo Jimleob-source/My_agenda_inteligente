@@ -1,11 +1,20 @@
-import { ChevronLeft, ChevronRight, PieChart, Plus, Save, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, PieChart, Plus, Save, Sparkles, Tag, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useAuth } from '@/app/providers'
 import { PageHeader } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -15,6 +24,8 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
+  useCreateCategory,
+  useCreateDefaultExpenseCategories,
   useFinancialOverviewSummary,
   useMonthlyBudget,
   useSaveMonthlyBudget,
@@ -25,6 +36,17 @@ interface BudgetCategoryRow {
   category_id: string
   allocated_amount: number
 }
+
+const CATEGORY_COLOR_PALETTE = [
+  '#10b981',
+  '#3b82f6',
+  '#f59e0b',
+  '#06b6d4',
+  '#ef4444',
+  '#8b5cf6',
+  '#ec4899',
+  '#64748b',
+] as const
 
 export function FinanceBudgetPage() {
   const { user } = useAuth()
@@ -53,9 +75,14 @@ export function FinanceBudgetPage() {
   const { data: summary } = useFinancialOverviewSummary(user?.id, monthStr)
   const { data: categories = [] } = useUserCategories(user?.id)
   const saveBudgetMutation = useSaveMonthlyBudget()
+  const createCategoryMutation = useCreateCategory()
+  const createDefaultCategoriesMutation = useCreateDefaultExpenseCategories()
 
   const [totalAmount, setTotalAmount] = useState<string>('')
   const [categoryBudgets, setCategoryBudgets] = useState<BudgetCategoryRow[]>([])
+  const [categoryDialogOpen, setCategoryDialogOpen] = useState(false)
+  const [newCategoryName, setNewCategoryName] = useState('')
+  const [newCategoryColor, setNewCategoryColor] = useState<string>(CATEGORY_COLOR_PALETTE[0])
 
   // Clave del presupuesto cargado para sincronizar estado sin setState en el cuerpo síncrono del efecto
   const [syncedKey, setSyncedKey] = useState<string>('')
@@ -109,18 +136,56 @@ export function FinanceBudgetPage() {
   const expenseCategories = categories.filter((c) => c.transaction_type === 'expense')
 
   const handleAddCategoryRow = () => {
+    if (expenseCategories.length === 0) {
+      setCategoryDialogOpen(true)
+      return
+    }
     const unusedCat = expenseCategories.find(
       (c) => !categoryBudgets.some((row) => row.category_id === c.id),
     )
     if (unusedCat) {
       setCategoryBudgets((prev) => [...prev, { category_id: unusedCat.id, allocated_amount: 0 }])
-    } else if (expenseCategories.length > 0) {
-      setCategoryBudgets((prev) => [
-        ...prev,
-        { category_id: expenseCategories[0].id, allocated_amount: 0 },
-      ])
     } else {
-      toast.error('No hay categorías de gastos creadas todavía')
+      toast.info('Todas tus categorías ya están asignadas. Crea una nueva categoría si la necesitas.')
+    }
+  }
+
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!user) return
+    const trimmedName = newCategoryName.trim()
+    if (!trimmedName) {
+      toast.error('Ingresa un nombre para la categoría')
+      return
+    }
+
+    try {
+      const created = await createCategoryMutation.mutateAsync({
+        user_id: user.id,
+        name: trimmedName,
+        transaction_type: 'expense',
+        color: newCategoryColor,
+        is_default: false,
+      })
+      setCategoryBudgets((prev) => [...prev, { category_id: created.id, allocated_amount: 0 }])
+      setNewCategoryName('')
+      setNewCategoryColor(CATEGORY_COLOR_PALETTE[0])
+      setCategoryDialogOpen(false)
+      toast.success(`Categoría "${created.name}" creada y agregada al presupuesto`)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error al crear la categoría'
+      toast.error(msg)
+    }
+  }
+
+  const handleCreateDefaultCategories = async () => {
+    if (!user) return
+    try {
+      await createDefaultCategoriesMutation.mutateAsync(user.id)
+      toast.success('Categorías de gasto sugeridas creadas')
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error al crear las categorías sugeridas'
+      toast.error(msg)
     }
   }
 
@@ -302,89 +367,203 @@ export function FinanceBudgetPage() {
 
         {/* Panel Derecho: Desglose por Categoría */}
         <Card className="lg:col-span-2">
-          <CardHeader className="flex flex-row items-center justify-between">
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <CardTitle className="text-base font-semibold">Límites por categoría</CardTitle>
               <CardDescription>
                 Distribuye el presupuesto entre tus rubros de gasto habituales.
               </CardDescription>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleAddCategoryRow}
-              disabled={expenseCategories.length === 0}
-            >
-              <Plus className="mr-1.5 h-4 w-4" />
-              Asignar categoría
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCategoryDialogOpen(true)}
+              >
+                <Tag className="mr-1.5 h-4 w-4" />
+                Nueva categoría
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleAddCategoryRow}
+                disabled={
+                  expenseCategories.length === 0 || categoryBudgets.length >= expenseCategories.length
+                }
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                Asignar categoría
+              </Button>
+            </div>
           </CardHeader>
           <CardContent>
             {categoryBudgets.length === 0 ? (
               <div className="rounded-lg border border-dashed p-8 text-center">
                 <PieChart className="mx-auto h-8 w-8 text-muted-foreground/50" />
                 <p className="mt-2 text-sm font-medium">Sin categorías asignadas</p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Puedes asignar montos máximos por categoría (alimentación, transporte, arriendo,
-                  etc.).
-                </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="mt-3"
-                  onClick={handleAddCategoryRow}
-                  disabled={expenseCategories.length === 0}
-                >
-                  <Plus className="mr-1.5 h-4 w-4" />
-                  Agregar primera categoría
-                </Button>
+                {expenseCategories.length === 0 ? (
+                  <>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Aún no tienes categorías de gasto registradas. Puedes cargar un conjunto base
+                      o crear tus propias categorías personalizadas.
+                    </p>
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                      <Button
+                        size="sm"
+                        onClick={handleCreateDefaultCategories}
+                        disabled={createDefaultCategoriesMutation.isPending}
+                      >
+                        <Sparkles className="mr-1.5 h-4 w-4" />
+                        {createDefaultCategoriesMutation.isPending
+                          ? 'Creando...'
+                          : 'Crear categorías sugeridas'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setCategoryDialogOpen(true)}
+                      >
+                        <Plus className="mr-1.5 h-4 w-4" />
+                        Crear categoría personalizada
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Puedes asignar montos máximos por categoría (alimentación, transporte,
+                      arriendo, etc.).
+                    </p>
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                      <Button size="sm" variant="outline" onClick={handleAddCategoryRow}>
+                        <Plus className="mr-1.5 h-4 w-4" />
+                        Agregar primera categoría
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setCategoryDialogOpen(true)}
+                      >
+                        <Tag className="mr-1.5 h-4 w-4" />
+                        Nueva categoría
+                      </Button>
+                    </div>
+                  </>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
-                {categoryBudgets.map((row, idx) => (
-                  <div key={idx} className="flex items-center gap-3 rounded-lg border p-3">
-                    <div className="flex-1">
-                      <Select
-                        value={row.category_id}
-                        onValueChange={(val) => handleCategoryChange(idx, val)}
+                {categoryBudgets.map((row, idx) => {
+                  const availableForRow = expenseCategories.filter(
+                    (c) =>
+                      c.id === row.category_id ||
+                      !categoryBudgets.some(
+                        (other, otherIdx) => otherIdx !== idx && other.category_id === c.id,
+                      ),
+                  )
+
+                  return (
+                    <div key={idx} className="flex items-center gap-3 rounded-lg border p-3">
+                      <div className="flex-1">
+                        <Select
+                          value={row.category_id}
+                          onValueChange={(val) => handleCategoryChange(idx, val)}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Selecciona una categoría" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {availableForRow.map((c) => (
+                              <SelectItem key={c.id} value={c.id}>
+                                {c.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      <div className="w-44">
+                        <Input
+                          type="number"
+                          placeholder="Monto"
+                          value={row.allocated_amount || ''}
+                          onChange={(e) => handleAmountChange(idx, Number(e.target.value) || 0)}
+                        />
+                      </div>
+
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="text-muted-foreground hover:text-destructive h-9 w-9 shrink-0"
+                        onClick={() => handleRemoveCategoryRow(idx)}
                       >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Selecciona una categoría" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {expenseCategories.map((c) => (
-                            <SelectItem key={c.id} value={c.id}>
-                              {c.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
                     </div>
-
-                    <div className="w-44">
-                      <Input
-                        type="number"
-                        placeholder="Monto"
-                        value={row.allocated_amount || ''}
-                        onChange={(e) => handleAmountChange(idx, Number(e.target.value) || 0)}
-                      />
-                    </div>
-
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="text-muted-foreground hover:text-destructive h-9 w-9 shrink-0"
-                      onClick={() => handleRemoveCategoryRow(idx)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                ))}
+                  )
+                })}
               </div>
             )}
           </CardContent>
         </Card>
       </div>
+
+      <Dialog open={categoryDialogOpen} onOpenChange={setCategoryDialogOpen}>
+        <DialogContent className="sm:max-w-[420px]">
+          <form onSubmit={handleCreateCategory}>
+            <DialogHeader>
+              <DialogTitle>Nueva categoría de gasto</DialogTitle>
+              <DialogDescription>
+                Crea una categoría para organizar tu presupuesto mensual y tus movimientos.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label htmlFor="new-category-name">Nombre de la categoría</Label>
+                <Input
+                  id="new-category-name"
+                  placeholder="Ej: Alimentación, Transporte, Arriendo..."
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  autoFocus
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Color identificador</Label>
+                <div className="flex flex-wrap gap-2">
+                  {CATEGORY_COLOR_PALETTE.map((color) => (
+                    <button
+                      key={color}
+                      type="button"
+                      onClick={() => setNewCategoryColor(color)}
+                      className={`h-7 w-7 rounded-full border-2 transition-transform ${
+                        newCategoryColor === color
+                          ? 'scale-110 border-foreground'
+                          : 'border-transparent opacity-80 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: color }}
+                      aria-label={`Seleccionar color ${color}`}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCategoryDialogOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={createCategoryMutation.isPending}>
+                {createCategoryMutation.isPending ? 'Creando...' : 'Crear categoría'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

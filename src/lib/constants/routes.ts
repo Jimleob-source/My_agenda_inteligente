@@ -6,6 +6,7 @@ export const ROUTES = {
     RESET_PASSWORD: '/auth/actualizar-clave',
   },
   DASHBOARD: '/',
+  QUICK_CAPTURE: '/rapido',
   ORGANIZATION: {
     AGENDA: '/agenda',
     ASSIGNMENTS: '/asignaciones',

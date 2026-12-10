@@ -12,6 +12,9 @@ import { ProtectedRoute, PublicOnlyRoute } from './route-guards'
 const DashboardPage = lazy(() =>
   import('@/features/dashboard').then((m) => ({ default: m.DashboardPage })),
 )
+const QuickCapturePage = lazy(() =>
+  import('@/features/quick-capture').then((m) => ({ default: m.QuickCapturePage })),
+)
 const AgendaPage = lazy(() => import('@/features/agenda').then((m) => ({ default: m.AgendaPage })))
 const AssignmentsPage = lazy(() =>
   import('@/features/assignments').then((m) => ({ default: m.AssignmentsPage })),
@@ -115,6 +118,7 @@ export function AppRouter() {
           <Route element={<ProtectedRoute />}>
             <Route element={<AppLayout />}>
               <Route path={ROUTES.DASHBOARD} element={<DashboardPage />} />
+              <Route path={ROUTES.QUICK_CAPTURE} element={<QuickCapturePage />} />
 
               {/* Organización y productividad */}
               <Route path={ROUTES.ORGANIZATION.AGENDA} element={<AgendaPage />} />

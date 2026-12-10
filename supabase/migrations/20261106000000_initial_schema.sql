@@ -473,7 +473,7 @@ CREATE TABLE IF NOT EXISTS public.obligation_payments (
 CREATE TABLE IF NOT EXISTS public.monthly_budgets (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  month text NOT NULL,
+  month date NOT NULL,
   name text NOT NULL,
   total_amount numeric(14,2) NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),

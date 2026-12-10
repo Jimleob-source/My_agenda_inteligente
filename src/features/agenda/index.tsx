@@ -40,12 +40,17 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   useGoogleCalendarConnection,
+  useResetAndResyncAssignment,
   useSyncAssignment,
   useUserCalendarSyncs,
 } from '@/features/google-calendar/hooks/use-gcal'
 import type { AssignmentWithReminders } from './api/assignments-api'
 import { AssignmentDialog } from './components/assignment-dialog'
-import { useAssignments, useDeleteAssignment } from './hooks/use-assignments'
+import {
+  useAssignments,
+  useDeleteAllAssignments,
+  useDeleteAssignment,
+} from './hooks/use-assignments'
 
 type CalendarViewMode = 'month' | 'week' | 'day'
 
@@ -66,6 +71,7 @@ export function AgendaPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [assignmentToEdit, setAssignmentToEdit] = useState<AssignmentWithReminders | null>(null)
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
+  const [deleteAllDialogOpen, setDeleteAllDialogOpen] = useState(false)
   const [syncingId, setSyncingId] = useState<string | null>(null)
 
   const { data: assignments = [], isLoading, error } = useAssignments()
@@ -73,7 +79,9 @@ export function AgendaPage() {
   const { data: gcalSyncs = [] } = useUserCalendarSyncs(user?.id)
 
   const deleteMutation = useDeleteAssignment()
+  const deleteAllMutation = useDeleteAllAssignments()
   const syncMutation = useSyncAssignment()
+  const resetAndResyncMutation = useResetAndResyncAssignment()
 
   const handlePrev = () => {
     if (viewMode === 'month') setCurrentDate((d) => subMonths(d, 1))
@@ -99,6 +107,18 @@ export function AgendaPage() {
     setDialogOpen(true)
   }
 
+  const handleResetAndResync = async (assignmentId: string) => {
+    setSyncingId(assignmentId)
+    try {
+      await resetAndResyncMutation.mutateAsync(assignmentId)
+      toast.success('Evento recreado y sincronizado exitosamente con Google Calendar.')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo re-sincronizar el evento.')
+    } finally {
+      setSyncingId(null)
+    }
+  }
+
   const handleSyncToGoogle = async (assignmentId: string) => {
     if (!gcalConnection || !gcalConnection.is_active) {
       toast.info('Conecta tu cuenta de Google Calendar en Configuración para sincronizar eventos.')
@@ -110,7 +130,20 @@ export function AgendaPage() {
       await syncMutation.mutateAsync(assignmentId)
       toast.success('Evento sincronizado exitosamente con Google Calendar con recordatorios configurados.')
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Error al sincronizar con Google Calendar.')
+      const message = err instanceof Error ? err.message : 'Error al sincronizar con Google Calendar.'
+      const hasExistingSync = gcalSyncs.some((s) => s.assignment_id === assignmentId)
+      if (hasExistingSync) {
+        toast.error(message, {
+          action: {
+            label: 'Reintentar desde cero',
+            onClick: () => {
+              void handleResetAndResync(assignmentId)
+            },
+          },
+        })
+      } else {
+        toast.error(message)
+      }
     } finally {
       setSyncingId(null)
     }
@@ -127,16 +160,41 @@ export function AgendaPage() {
     }
   }
 
+  const handleConfirmDeleteAll = async () => {
+    if (assignments.length === 0) return
+    try {
+      await deleteAllMutation.mutateAsync(assignments.map((a) => a.id))
+      toast.success('Todas las asignaciones fueron eliminadas.')
+      setDeleteAllDialogOpen(false)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudieron eliminar las asignaciones.')
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Mi agenda personal"
         description="Planifica tus actividades, asignaciones y eventos diarios con recordatorios automáticos."
         actions={
-          <Button onClick={handleOpenCreate} size="sm">
-            <Plus className="mr-1.5 size-4" />
-            Nueva asignación
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {assignments.length > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                disabled={deleteAllMutation.isPending}
+                onClick={() => setDeleteAllDialogOpen(true)}
+              >
+                <Trash2 className="mr-1.5 size-4" />
+                Borrar todas
+              </Button>
+            )}
+            <Button onClick={handleOpenCreate} size="sm">
+              <Plus className="mr-1.5 size-4" />
+              Nueva asignación
+            </Button>
+          </div>
         }
       />
 
@@ -334,6 +392,29 @@ export function AgendaPage() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Eliminar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Diálogo de Confirmación para Borrar Todas */}
+      <AlertDialog open={deleteAllDialogOpen} onOpenChange={setDeleteAllDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Borrar todas las asignaciones?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Esta acción eliminará las {assignments.length} asignaciones de tu agenda junto con sus
+              recordatorios. Esta operación no se puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteAllMutation.isPending}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDeleteAll}
+              disabled={deleteAllMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteAllMutation.isPending ? 'Eliminando...' : 'Eliminar todas'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

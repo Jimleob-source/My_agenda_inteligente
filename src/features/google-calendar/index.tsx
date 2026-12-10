@@ -31,6 +31,7 @@ import {
   useDisconnectGoogleCalendar,
   useExchangeOAuthCode,
   useGoogleCalendarConnection,
+  useResetAndResyncAssignment,
   useSyncAssignment,
   useUserCalendarSyncs,
 } from './hooks/use-gcal'
@@ -47,9 +48,25 @@ export function GoogleCalendarPage() {
   const exchangeMutation = useExchangeOAuthCode()
   const disconnectMutation = useDisconnectGoogleCalendar()
   const syncMutation = useSyncAssignment()
+  const resetAndResyncMutation = useResetAndResyncAssignment()
 
   const [isSyncingAll, setIsSyncingAll] = useState(false)
+  const [resyncingId, setResyncingId] = useState<string | null>(null)
   const handledCodeRef = useRef<string | null>(null)
+
+  const assignmentTitleMap = new Map(assignments.map((a) => [a.id, a.title]))
+
+  const handleResetAndResync = async (assignmentId: string) => {
+    setResyncingId(assignmentId)
+    try {
+      await resetAndResyncMutation.mutateAsync(assignmentId)
+      toast.success('Evento re-sincronizado correctamente desde cero con Google Calendar.')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'No se pudo re-sincronizar el evento.')
+    } finally {
+      setResyncingId(null)
+    }
+  }
 
   // Manejar callback OAuth en caso de redirección con ?code=
   useEffect(() => {
@@ -296,19 +313,28 @@ export function GoogleCalendarPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>ID Asignación</TableHead>
+                  <TableHead>Asignación</TableHead>
                   <TableHead>ID Evento Google</TableHead>
                   <TableHead>Última sincronización</TableHead>
                   <TableHead className="text-right">Estado</TableHead>
+                  <TableHead className="text-right">Acción</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {syncs.map((s) => (
                   <TableRow key={s.id}>
-                    <TableCell className="font-mono text-xs text-muted-foreground">
-                      {s.assignment_id.substring(0, 8)}...
+                    <TableCell className="text-xs">
+                      <div className="font-medium text-foreground">
+                        {assignmentTitleMap.get(s.assignment_id) ||
+                          `${s.assignment_id.substring(0, 8)}...`}
+                      </div>
+                      {s.status === 'failed' && s.error_message ? (
+                        <p className="mt-0.5 text-[11px] text-destructive line-clamp-2">
+                          {s.error_message}
+                        </p>
+                      ) : null}
                     </TableCell>
-                    <TableCell className="font-mono text-xs">
+                    <TableCell className="font-mono text-xs text-muted-foreground">
                       {s.external_event_id || '—'}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
@@ -327,6 +353,21 @@ export function GoogleCalendarPage() {
                       >
                         {s.status}
                       </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        disabled={!connection?.is_active || resyncingId === s.assignment_id}
+                        onClick={() => handleResetAndResync(s.assignment_id)}
+                        title="Borrar referencia previa y crear evento nuevo en Google Calendar"
+                      >
+                        <RefreshCw
+                          className={`mr-1 size-3 ${resyncingId === s.assignment_id ? 'animate-spin' : ''}`}
+                        />
+                        Re-sincronizar
+                      </Button>
                     </TableCell>
                   </TableRow>
                 ))}
