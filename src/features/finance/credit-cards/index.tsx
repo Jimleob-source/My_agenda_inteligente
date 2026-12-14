@@ -34,12 +34,14 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import type { CreditCard } from '../api/debts-cards-api'
+import type { CreditCard, CreditCardPurchase } from '../api/debts-cards-api'
 import {
   useCreateCardPurchase,
   useCreateCreditCard,
   useCreditCardPurchases,
+  useDeleteCardPurchase,
   useDeleteCreditCard,
+  useUpdateCardPurchase,
   useUpdateCreditCard,
   useUserCreditCards,
 } from '../hooks/use-debts-cards'
@@ -51,6 +53,8 @@ export function FinanceCreditCardsPage() {
   const updateCardMutation = useUpdateCreditCard()
   const deleteCardMutation = useDeleteCreditCard()
   const createPurchaseMutation = useCreateCardPurchase()
+  const updatePurchaseMutation = useUpdateCardPurchase()
+  const deletePurchaseMutation = useDeleteCardPurchase()
 
   // Modal Crear / Editar Tarjeta
   const [isCardOpen, setIsCardOpen] = useState(false)
@@ -66,13 +70,17 @@ export function FinanceCreditCardsPage() {
 
   const isSavingCard = createCardMutation.isPending || updateCardMutation.isPending
 
-  // Modal Nueva Compra
+  // Modal Nueva / Editar Compra
   const [isPurchaseOpen, setIsPurchaseOpen] = useState(false)
   const [selectedCard, setSelectedCard] = useState<CreditCard | null>(null)
+  const [editingPurchase, setEditingPurchase] = useState<CreditCardPurchase | null>(null)
+  const [purchaseToDelete, setPurchaseToDelete] = useState<CreditCardPurchase | null>(null)
   const [description, setDescription] = useState('')
   const [totalAmount, setTotalAmount] = useState('')
   const [installments, setInstallments] = useState('1')
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().split('T')[0])
+
+  const isSavingPurchase = createPurchaseMutation.isPending || updatePurchaseMutation.isPending
 
   // Modal Ver Cuotas/Compras
   const [viewCardId, setViewCardId] = useState<string | null>(null)
@@ -197,36 +205,90 @@ export function FinanceCreditCardsPage() {
     }
   }
 
-  const handleCreatePurchase = async (e: React.FormEvent) => {
+  const handleOpenCreatePurchase = (card: CreditCard) => {
+    setSelectedCard(card)
+    setEditingPurchase(null)
+    setDescription('')
+    setTotalAmount('')
+    setInstallments('1')
+    setPurchaseDate(new Date().toISOString().split('T')[0])
+    setIsPurchaseOpen(true)
+  }
+
+  const handleOpenEditPurchase = (purchase: CreditCardPurchase) => {
+    const parentCard = cards.find((c) => c.id === purchase.card_id) ?? null
+    setSelectedCard(parentCard)
+    setEditingPurchase(purchase)
+    setDescription(purchase.description)
+    setTotalAmount(String(purchase.total_amount))
+    setInstallments(String(purchase.installments || 1))
+    setPurchaseDate(purchase.purchase_date.slice(0, 10))
+    setIsPurchaseOpen(true)
+  }
+
+  const handleSavePurchase = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!user || !selectedCard) return
+    if (!user) return
     const amt = Number(totalAmount)
     if (isNaN(amt) || amt <= 0) {
       toast.error('Ingresa un monto válido para la compra')
       return
     }
 
-    try {
-      await createPurchaseMutation.mutateAsync({
-        purchase: {
-          user_id: user.id,
-          card_id: selectedCard.id,
-          description: description.trim() || 'Compra con tarjeta',
-          total_amount: amt,
-          installments: Number(installments) || 1,
-          purchase_date: purchaseDate,
-        },
-        currentCardBalance: Number(selectedCard.current_balance),
-      })
+    const parsedInstallments = Math.max(1, Math.min(48, Number(installments) || 1))
 
-      toast.success('Compra y cuotas proyectadas registradas con éxito')
+    try {
+      if (editingPurchase) {
+        await updatePurchaseMutation.mutateAsync({
+          oldPurchase: editingPurchase,
+          updates: {
+            description: description.trim() || 'Compra con tarjeta',
+            total_amount: amt,
+            installments: parsedInstallments,
+            purchase_date: purchaseDate,
+          },
+        })
+        toast.success('Compra y cuotas actualizadas correctamente')
+      } else {
+        if (!selectedCard) return
+        await createPurchaseMutation.mutateAsync({
+          purchase: {
+            user_id: user.id,
+            card_id: selectedCard.id,
+            description: description.trim() || 'Compra con tarjeta',
+            total_amount: amt,
+            installments: parsedInstallments,
+            purchase_date: purchaseDate,
+          },
+          currentCardBalance: Number(selectedCard.current_balance),
+        })
+        toast.success('Compra y cuotas proyectadas registradas con éxito')
+      }
+
       setDescription('')
       setTotalAmount('')
       setInstallments('1')
+      setEditingPurchase(null)
       setIsPurchaseOpen(false)
-      setSelectedCard(null)
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al registrar compra'
+      const msg =
+        err instanceof Error
+          ? err.message
+          : editingPurchase
+            ? 'Error al actualizar compra'
+            : 'Error al registrar compra'
+      toast.error(msg)
+    }
+  }
+
+  const handleConfirmDeletePurchase = async () => {
+    if (!purchaseToDelete) return
+    try {
+      await deletePurchaseMutation.mutateAsync(purchaseToDelete)
+      toast.success('Compra eliminada y saldo de tarjeta actualizado')
+      setPurchaseToDelete(null)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error al eliminar la compra'
       toast.error(msg)
     }
   }
@@ -411,10 +473,7 @@ export function FinanceCreditCardsPage() {
                     <Button
                       size="sm"
                       className="flex-1"
-                      onClick={() => {
-                        setSelectedCard(c)
-                        setIsPurchaseOpen(true)
-                      }}
+                      onClick={() => handleOpenCreatePurchase(c)}
                     >
                       <ShoppingBag className="mr-1.5 h-3.5 w-3.5" />
                       Registrar compra
@@ -595,14 +654,24 @@ export function FinanceCreditCardsPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Modal Registrar Compra Diferida */}
-      <Dialog open={isPurchaseOpen} onOpenChange={setIsPurchaseOpen}>
+      {/* Modal Registrar / Editar Compra Diferida */}
+      <Dialog
+        open={isPurchaseOpen}
+        onOpenChange={(open) => {
+          setIsPurchaseOpen(open)
+          if (!open) setEditingPurchase(null)
+        }}
+      >
         <DialogContent className="sm:max-w-md">
-          <form onSubmit={handleCreatePurchase}>
+          <form onSubmit={handleSavePurchase}>
             <DialogHeader>
-              <DialogTitle>Registrar compra con tarjeta</DialogTitle>
+              <DialogTitle>
+                {editingPurchase ? 'Editar compra con tarjeta' : 'Registrar compra con tarjeta'}
+              </DialogTitle>
               <DialogDescription>
-                Compra con {selectedCard?.name}. Se generarán las cuotas mensuales automáticamente.
+                {editingPurchase
+                  ? `Modifica el valor, cuotas, fecha o descripción en ${selectedCard?.name || 'tu tarjeta'}. El saldo adeudado y las cuotas se recalcularán automáticamente.`
+                  : `Compra con ${selectedCard?.name}. Se generarán las cuotas mensuales automáticamente.`}
               </DialogDescription>
             </DialogHeader>
 
@@ -677,11 +746,20 @@ export function FinanceCreditCardsPage() {
             </div>
 
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setIsPurchaseOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsPurchaseOpen(false)}
+                disabled={isSavingPurchase}
+              >
                 Cancelar
               </Button>
-              <Button type="submit" disabled={createPurchaseMutation.isPending}>
-                {createPurchaseMutation.isPending ? 'Guardando...' : 'Registrar compra'}
+              <Button type="submit" disabled={isSavingPurchase}>
+                {isSavingPurchase
+                  ? 'Guardando...'
+                  : editingPurchase
+                    ? 'Guardar cambios'
+                    : 'Registrar compra'}
               </Button>
             </DialogFooter>
           </form>
@@ -694,7 +772,8 @@ export function FinanceCreditCardsPage() {
           <DialogHeader>
             <DialogTitle>Compras y cuotas diferidas</DialogTitle>
             <DialogDescription>
-              Detalle de compras efectuadas con este plástico y sus cuotas.
+              Detalle de compras efectuadas con este plástico. Haz clic en el icono de lápiz para
+              editar una compra.
             </DialogDescription>
           </DialogHeader>
 
@@ -711,18 +790,46 @@ export function FinanceCreditCardsPage() {
             ) : (
               <div className="divide-y rounded-lg border max-h-96 overflow-y-auto">
                 {cardPurchases.map((cp) => (
-                  <div key={cp.id} className="p-3 text-sm space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium">{cp.description}</span>
-                      <span className="font-semibold">
-                        {formatCurrency(Number(cp.total_amount))}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span>
-                        {cp.installments} {cp.installments === 1 ? 'cuota' : 'cuotas'}
-                      </span>
-                      <span>{cp.purchase_date}</span>
+                  <div
+                    key={cp.id}
+                    className="p-3 text-sm space-y-1.5 transition-colors hover:bg-muted/30"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-medium block truncate">{cp.description}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {cp.installments} {cp.installments === 1 ? 'cuota' : 'cuotas'} ·{' '}
+                          {cp.purchase_date}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="font-semibold tabular-nums mr-1">
+                          {formatCurrency(Number(cp.total_amount))}
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-muted-foreground hover:text-foreground"
+                          onClick={() => handleOpenEditPurchase(cp)}
+                          aria-label={`Editar compra ${cp.description}`}
+                          title="Editar compra"
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 text-muted-foreground hover:text-destructive"
+                          onClick={() => setPurchaseToDelete(cp)}
+                          aria-label={`Eliminar compra ${cp.description}`}
+                          title="Eliminar compra"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
                     </div>
 
                     {/* Lista resumida de cuotas */}
@@ -745,13 +852,60 @@ export function FinanceCreditCardsPage() {
             )}
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="flex-row justify-between sm:justify-between">
+            {viewCardId ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  const card = cards.find((c) => c.id === viewCardId)
+                  if (card) handleOpenCreatePurchase(card)
+                }}
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" />
+                Nueva compra
+              </Button>
+            ) : (
+              <span />
+            )}
             <Button variant="outline" onClick={() => setViewCardId(null)}>
               Cerrar
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Confirmación Eliminar Compra */}
+      <AlertDialog
+        open={Boolean(purchaseToDelete)}
+        onOpenChange={(open) => !open && setPurchaseToDelete(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar compra de la tarjeta?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Se eliminará la compra <strong>{purchaseToDelete?.description}</strong> por{' '}
+              <strong>
+                {purchaseToDelete ? formatCurrency(Number(purchaseToDelete.total_amount)) : ''}
+              </strong>{' '}
+              junto con sus cuotas proyectadas, y se descontará ese valor de la deuda actual de la
+              tarjeta.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletePurchaseMutation.isPending}>
+              Cancelar
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDeletePurchase}
+              disabled={deletePurchaseMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deletePurchaseMutation.isPending ? 'Eliminando...' : 'Eliminar compra'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

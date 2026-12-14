@@ -12,6 +12,8 @@ export type CreditCardUpdate = Database['public']['Tables']['credit_cards']['Upd
 export type CreditCardPurchase = Database['public']['Tables']['credit_card_purchases']['Row']
 export type CreditCardPurchaseInsert =
   Database['public']['Tables']['credit_card_purchases']['Insert']
+export type CreditCardPurchaseUpdate =
+  Database['public']['Tables']['credit_card_purchases']['Update']
 export type CreditCardInstallment = Database['public']['Tables']['credit_card_installments']['Row']
 
 export type PaymentObligation = Database['public']['Tables']['payment_obligations']['Row']
@@ -216,6 +218,144 @@ export async function createCreditCardPurchaseWithInstallments(
     .eq('id', purchase.card_id)
 
   return createdPurchase
+}
+
+export async function updateCreditCardPurchaseWithInstallments(
+  oldPurchase: CreditCardPurchase,
+  updates: {
+    description: string
+    total_amount: number
+    installments: number
+    purchase_date: string
+  },
+): Promise<CreditCardPurchase> {
+  const supabase = requireSupabaseClient()
+
+  // 1. Actualizar el registro de la compra
+  const { data: updatedPurchase, error: updateErr } = await supabase
+    .from('credit_card_purchases')
+    .update({
+      description: updates.description,
+      total_amount: updates.total_amount,
+      installments: updates.installments,
+      purchase_date: updates.purchase_date,
+    })
+    .eq('id', oldPurchase.id)
+    .select()
+    .single()
+
+  if (updateErr) throw new Error(updateErr.message)
+
+  // 2. Preservar estado pagado de cuotas previas por número de cuota y regenerar plan de cuotas
+  const { data: existingInstallments } = await supabase
+    .from('credit_card_installments')
+    .select('installment_number, paid, paid_at')
+    .eq('purchase_id', oldPurchase.id)
+
+  const paidByNumber = new Map<number, { paid: boolean; paid_at: string | null }>()
+  for (const inst of existingInstallments || []) {
+    paidByNumber.set(inst.installment_number, { paid: inst.paid, paid_at: inst.paid_at })
+  }
+
+  const { error: delInstErr } = await supabase
+    .from('credit_card_installments')
+    .delete()
+    .eq('purchase_id', oldPurchase.id)
+
+  if (delInstErr) throw new Error(delInstErr.message)
+
+  const installmentsCount = Math.max(1, updates.installments || 1)
+  const baseInstallmentAmount =
+    Math.round((updates.total_amount / installmentsCount) * 100) / 100
+  const baseDate = new Date(updates.purchase_date)
+
+  const installmentsPayload: Database['public']['Tables']['credit_card_installments']['Insert'][] =
+    []
+
+  for (let i = 1; i <= installmentsCount; i++) {
+    const dueDate = new Date(baseDate)
+    dueDate.setMonth(dueDate.getMonth() + i)
+    const dueDateStr = dueDate.toISOString().split('T')[0]
+
+    // Ajustar centavos residuales en la última cuota
+    const amountForThisInstallment =
+      i === installmentsCount
+        ? Math.round(
+            (updates.total_amount - baseInstallmentAmount * (installmentsCount - 1)) * 100,
+          ) / 100
+        : baseInstallmentAmount
+
+    const prevStatus = paidByNumber.get(i)
+
+    installmentsPayload.push({
+      purchase_id: oldPurchase.id,
+      installment_number: i,
+      amount: amountForThisInstallment,
+      due_date: dueDateStr,
+      paid: prevStatus?.paid ?? false,
+      paid_at: prevStatus?.paid_at ?? null,
+    })
+  }
+
+  const { error: insInstErr } = await supabase
+    .from('credit_card_installments')
+    .insert(installmentsPayload)
+
+  if (insInstErr) throw new Error(insInstErr.message)
+
+  // 3. Ajustar la deuda actual de la tarjeta según la diferencia del monto total
+  const amountDelta = Number(updates.total_amount) - Number(oldPurchase.total_amount)
+  if (amountDelta !== 0) {
+    const { data: cardRow } = await supabase
+      .from('credit_cards')
+      .select('current_balance')
+      .eq('id', oldPurchase.card_id)
+      .maybeSingle()
+
+    if (cardRow) {
+      const nextBalance = Math.max(0, Number(cardRow.current_balance || 0) + amountDelta)
+      await supabase
+        .from('credit_cards')
+        .update({
+          current_balance: nextBalance,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', oldPurchase.card_id)
+    }
+  }
+
+  return updatedPurchase
+}
+
+export async function deleteCreditCardPurchase(purchase: CreditCardPurchase): Promise<void> {
+  const supabase = requireSupabaseClient()
+
+  const { error: delErr } = await supabase
+    .from('credit_card_purchases')
+    .delete()
+    .eq('id', purchase.id)
+
+  if (delErr) throw new Error(delErr.message)
+
+  const { data: cardRow } = await supabase
+    .from('credit_cards')
+    .select('current_balance')
+    .eq('id', purchase.card_id)
+    .maybeSingle()
+
+  if (cardRow) {
+    const nextBalance = Math.max(
+      0,
+      Number(cardRow.current_balance || 0) - Number(purchase.total_amount || 0),
+    )
+    await supabase
+      .from('credit_cards')
+      .update({
+        current_balance: nextBalance,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', purchase.card_id)
+  }
 }
 
 // ==========================================

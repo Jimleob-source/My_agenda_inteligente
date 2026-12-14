@@ -6,6 +6,7 @@ import {
   createPaymentObligation,
   createRecurringObligation,
   deleteCreditCard,
+  deleteCreditCardPurchase,
   getCreditCardPurchases,
   getDebtPayments,
   getFinancialReportsData,
@@ -16,8 +17,10 @@ import {
   payObligation,
   recordDebtPayment,
   updateCreditCard,
+  updateCreditCardPurchaseWithInstallments,
   updateRecurringObligation,
   type CreditCardInsert,
+  type CreditCardPurchase,
   type CreditCardPurchaseInsert,
   type CreditCardUpdate,
   type DebtInsert,
@@ -152,6 +155,43 @@ export function useCreateCardPurchase() {
       queryClient.invalidateQueries({ queryKey: DEBT_CARD_KEYS.cards })
       queryClient.invalidateQueries({
         queryKey: DEBT_CARD_KEYS.cardPurchases(vars.purchase.card_id),
+      })
+    },
+  })
+}
+
+export function useUpdateCardPurchase() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      oldPurchase,
+      updates,
+    }: {
+      oldPurchase: CreditCardPurchase
+      updates: {
+        description: string
+        total_amount: number
+        installments: number
+        purchase_date: string
+      }
+    }) => updateCreditCardPurchaseWithInstallments(oldPurchase, updates),
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({ queryKey: DEBT_CARD_KEYS.cards })
+      queryClient.invalidateQueries({
+        queryKey: DEBT_CARD_KEYS.cardPurchases(vars.oldPurchase.card_id),
+      })
+    },
+  })
+}
+
+export function useDeleteCardPurchase() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (purchase: CreditCardPurchase) => deleteCreditCardPurchase(purchase),
+    onSuccess: (_data, purchase) => {
+      queryClient.invalidateQueries({ queryKey: DEBT_CARD_KEYS.cards })
+      queryClient.invalidateQueries({
+        queryKey: DEBT_CARD_KEYS.cardPurchases(purchase.card_id),
       })
     },
   })
