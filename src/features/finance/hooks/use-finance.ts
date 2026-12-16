@@ -21,6 +21,7 @@ import {
   type FinancialCategoryInsert,
   type FinancialTransactionInsert,
   type FinancialTransactionUpdate,
+  type GetTransactionsFilters,
 } from '../api/finance-api'
 
 export const FINANCE_KEYS = {
@@ -95,10 +96,14 @@ export function useCreateDefaultExpenseCategories() {
 }
 
 // Hooks Transacciones
-export function useUserTransactions(userId?: string | null, limit = 50) {
+export function useUserTransactions(
+  userId?: string | null,
+  limit = 50,
+  filters?: GetTransactionsFilters,
+) {
   return useQuery({
-    queryKey: [...FINANCE_KEYS.transactions, userId, limit],
-    queryFn: () => (userId ? getUserTransactions(userId, limit) : Promise.resolve([])),
+    queryKey: [...FINANCE_KEYS.transactions, userId, limit, filters ?? null],
+    queryFn: () => (userId ? getUserTransactions(userId, limit, filters) : Promise.resolve([])),
     enabled: Boolean(userId),
   })
 }
@@ -225,6 +230,7 @@ export function useFinancialOverviewSummary(userId?: string | null, monthStr?: s
             totalAccountsBalance: 0,
             monthlyBudgetLimit: 0,
             budgetSpent: 0,
+            expensesByCategory: {} as Record<string, number>,
           }),
     enabled: Boolean(userId && monthStr),
   })

@@ -1,7 +1,8 @@
-import { format, parseISO } from 'date-fns'
+import { format, parseISO, startOfMonth, subDays } from 'date-fns'
 import { es } from 'date-fns/locale'
 import { ArrowDownRight, ArrowUpRight, DollarSign, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useAuth } from '@/app/providers'
 import { EmptyState, PageHeader } from '@/components/shared'
@@ -15,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { CurrencyInput } from '@/components/ui/currency-input'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -43,10 +45,28 @@ import {
   useUserTransactions,
 } from '../hooks/use-finance'
 
+type TransactionsPeriod = 'last_30_days' | 'this_month' | 'last_90_days' | 'all'
+
+function resolveTransactionsStartDate(period: TransactionsPeriod): string | undefined {
+  const today = new Date()
+  if (period === 'last_30_days') return format(subDays(today, 30), 'yyyy-MM-dd')
+  if (period === 'this_month') return format(startOfMonth(today), 'yyyy-MM-dd')
+  if (period === 'last_90_days') return format(subDays(today, 90), 'yyyy-MM-dd')
+  return undefined
+}
+
 export function FinanceTransactionsPage() {
   const { user } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+
+  // Filtros de historial
+  const [filterAccountId, setFilterAccountId] = useState<string>(
+    () => searchParams.get('account') || 'all',
+  )
+  const [filterPeriod, setFilterPeriod] = useState<TransactionsPeriod>('last_30_days')
+  const [filterType, setFilterType] = useState<'all' | 'income' | 'expense'>('all')
 
   // Form state
   const [txType, setTxType] = useState<'income' | 'expense'>('expense')
@@ -56,9 +76,27 @@ export function FinanceTransactionsPage() {
   const [categoryId, setCategoryId] = useState('none')
   const [accountId, setAccountId] = useState('none')
 
-  const { data: transactions = [], isLoading, error } = useUserTransactions(user?.id)
+  const {
+    data: transactions = [],
+    isLoading,
+    error,
+  } = useUserTransactions(user?.id, 500, {
+    accountId: filterAccountId !== 'all' ? filterAccountId : undefined,
+    startDate: resolveTransactionsStartDate(filterPeriod),
+    transactionType: filterType !== 'all' ? filterType : undefined,
+  })
   const { data: categories = [] } = useUserCategories(user?.id)
   const { data: accounts = [] } = useUserAccounts(user?.id)
+
+  const handleAccountFilterChange = (val: string) => {
+    setFilterAccountId(val)
+    if (val === 'all') {
+      searchParams.delete('account')
+    } else {
+      searchParams.set('account', val)
+    }
+    setSearchParams(searchParams, { replace: true })
+  }
 
   const createMutation = useCreateTransaction()
   const updateMutation = useUpdateTransaction()
@@ -182,6 +220,58 @@ export function FinanceTransactionsPage() {
           </Button>
         }
       />
+
+      {/* Filtros de cuenta, período y tipo */}
+      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={filterAccountId} onValueChange={handleAccountFilterChange}>
+            <SelectTrigger className="h-8 w-44 text-xs">
+              <SelectValue placeholder="Todas las cuentas" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todas las cuentas</SelectItem>
+              {accounts.map((acc) => (
+                <SelectItem key={acc.id} value={acc.id}>
+                  {acc.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={filterPeriod}
+            onValueChange={(v) => setFilterPeriod(v as TransactionsPeriod)}
+          >
+            <SelectTrigger className="h-8 w-40 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="last_30_days">Último mes (30 días)</SelectItem>
+              <SelectItem value="this_month">Este mes</SelectItem>
+              <SelectItem value="last_90_days">Últimos 3 meses</SelectItem>
+              <SelectItem value="all">Todo el historial</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={filterType}
+            onValueChange={(v) => setFilterType(v as 'all' | 'income' | 'expense')}
+          >
+            <SelectTrigger className="h-8 w-32 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Todos</SelectItem>
+              <SelectItem value="income">Solo ingresos</SelectItem>
+              <SelectItem value="expense">Solo gastos</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+
+        <span className="text-xs text-muted-foreground">
+          {transactions.length} {transactions.length === 1 ? 'movimiento' : 'movimientos'}
+        </span>
+      </div>
 
       {/* Historial de transacciones */}
       {isLoading ? (
@@ -355,12 +445,10 @@ export function FinanceTransactionsPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-medium">Valor ($)</label>
-                <Input
-                  type="number"
-                  step="any"
-                  placeholder="0.00"
+                <CurrencyInput
+                  placeholder="0"
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
+                  onValueChange={setAmount}
                   required
                 />
               </div>

@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { CurrencyInput } from '@/components/ui/currency-input'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -399,13 +400,11 @@ export function FinanceDebtsPage() {
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Monto original
                   </label>
-                  <Input
-                    type="number"
-                    step="any"
+                  <CurrencyInput
                     className="mt-1"
                     placeholder="0"
                     value={originalAmount}
-                    onChange={(e) => setOriginalAmount(e.target.value)}
+                    onValueChange={setOriginalAmount}
                     required
                   />
                 </div>
@@ -414,13 +413,11 @@ export function FinanceDebtsPage() {
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Saldo actual
                   </label>
-                  <Input
-                    type="number"
-                    step="any"
+                  <CurrencyInput
                     className="mt-1"
                     placeholder="Igual al monto inicial"
                     value={currentBalance}
-                    onChange={(e) => setCurrentBalance(e.target.value)}
+                    onValueChange={setCurrentBalance}
                   />
                 </div>
               </div>
@@ -430,13 +427,11 @@ export function FinanceDebtsPage() {
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Cuota mensual
                   </label>
-                  <Input
-                    type="number"
-                    step="any"
+                  <CurrencyInput
                     className="mt-1"
                     placeholder="0"
                     value={monthlyPayment}
-                    onChange={(e) => setMonthlyPayment(e.target.value)}
+                    onValueChange={setMonthlyPayment}
                   />
                 </div>
 
@@ -498,16 +493,14 @@ export function FinanceDebtsPage() {
                 <label className="text-xs font-semibold uppercase text-muted-foreground">
                   Monto total del abono (COP)
                 </label>
-                <Input
-                  type="number"
-                  step="any"
+                <CurrencyInput
                   autoFocus
                   className="mt-1 text-lg font-semibold"
                   placeholder="0"
                   value={payAmount}
-                  onChange={(e) => {
-                    setPayAmount(e.target.value)
-                    setPrincipalAmount(e.target.value)
+                  onValueChange={(val) => {
+                    setPayAmount(val)
+                    setPrincipalAmount(val)
                   }}
                   required
                 />
@@ -518,13 +511,11 @@ export function FinanceDebtsPage() {
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Abono a capital
                   </label>
-                  <Input
-                    type="number"
-                    step="any"
+                  <CurrencyInput
                     className="mt-1"
                     placeholder="0"
                     value={principalAmount}
-                    onChange={(e) => setPrincipalAmount(e.target.value)}
+                    onValueChange={setPrincipalAmount}
                   />
                 </div>
 
@@ -532,13 +523,11 @@ export function FinanceDebtsPage() {
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Intereses
                   </label>
-                  <Input
-                    type="number"
-                    step="any"
+                  <CurrencyInput
                     className="mt-1"
                     placeholder="0"
                     value={interestAmount}
-                    onChange={(e) => setInterestAmount(e.target.value)}
+                    onValueChange={setInterestAmount}
                   />
                 </div>
               </div>

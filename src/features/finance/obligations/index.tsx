@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { CurrencyInput } from '@/components/ui/currency-input'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -347,13 +348,11 @@ export function FinanceObligationsPage() {
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Monto (COP)
                   </label>
-                  <Input
-                    type="number"
-                    step="any"
+                  <CurrencyInput
                     className="mt-1 font-semibold"
                     placeholder="0"
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
+                    onValueChange={setAmount}
                     required
                   />
                 </div>
@@ -411,14 +410,12 @@ export function FinanceObligationsPage() {
                 <label className="text-xs font-semibold uppercase text-muted-foreground">
                   Monto a pagar (COP)
                 </label>
-                <Input
-                  type="number"
-                  step="any"
+                <CurrencyInput
                   autoFocus
                   className="mt-1 text-lg font-semibold"
                   placeholder="0"
                   value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
+                  onValueChange={setPayAmount}
                   required
                 />
               </div>

@@ -32,6 +32,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { CurrencyInput } from '@/components/ui/currency-input'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { CreditCard, CreditCardPurchase } from '../api/debts-cards-api'
@@ -547,14 +548,11 @@ export function FinanceCreditCardsPage() {
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Cupo total (COP)
                   </label>
-                  <Input
-                    type="number"
-                    step="any"
-                    min="0"
+                  <CurrencyInput
                     className="mt-1"
                     placeholder="0"
                     value={creditLimit}
-                    onChange={(e) => setCreditLimit(e.target.value)}
+                    onValueChange={setCreditLimit}
                   />
                 </div>
 
@@ -562,14 +560,11 @@ export function FinanceCreditCardsPage() {
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Deuda actual (COP)
                   </label>
-                  <Input
-                    type="number"
-                    step="any"
-                    min="0"
+                  <CurrencyInput
                     className="mt-1"
                     placeholder="0"
                     value={currentDebt}
-                    onChange={(e) => setCurrentDebt(e.target.value)}
+                    onValueChange={setCurrentDebt}
                   />
                 </div>
               </div>
@@ -694,13 +689,11 @@ export function FinanceCreditCardsPage() {
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Monto total (COP)
                   </label>
-                  <Input
-                    type="number"
-                    step="any"
+                  <CurrencyInput
                     className="mt-1 text-base font-semibold"
                     placeholder="0"
                     value={totalAmount}
-                    onChange={(e) => setTotalAmount(e.target.value)}
+                    onValueChange={setTotalAmount}
                     required
                   />
                 </div>

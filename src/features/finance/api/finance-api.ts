@@ -40,6 +40,7 @@ export interface FinancialSummary {
   totalAccountsBalance: number
   monthlyBudgetLimit: number
   budgetSpent: number
+  expensesByCategory: Record<string, number>
 }
 
 // ==========================================
@@ -182,17 +183,44 @@ export async function createDefaultExpenseCategories(userId: string): Promise<Fi
 // 3. TRANSACCIONES (INGRESOS Y GASTOS)
 // ==========================================
 
+export interface GetTransactionsFilters {
+  accountId?: string
+  startDate?: string
+  endDate?: string
+  transactionType?: 'income' | 'expense'
+}
+
 export async function getUserTransactions(
   userId: string,
   limit = 50,
+  filters?: GetTransactionsFilters,
 ): Promise<TransactionWithDetails[]> {
   const supabase = requireSupabaseClient()
 
-  const { data: txs, error: txError } = await supabase
+  let query = supabase
     .from('financial_transactions')
     .select('*')
     .eq('user_id', userId)
+
+  if (filters?.accountId) {
+    query = query.eq('account_id', filters.accountId)
+  }
+
+  if (filters?.startDate) {
+    query = query.gte('transaction_date', filters.startDate)
+  }
+
+  if (filters?.endDate) {
+    query = query.lte('transaction_date', filters.endDate)
+  }
+
+  if (filters?.transactionType) {
+    query = query.eq('transaction_type', filters.transactionType)
+  }
+
+  const { data: txs, error: txError } = await query
     .order('transaction_date', { ascending: false })
+    .order('created_at', { ascending: false })
     .limit(limit)
 
   if (txError) throw new Error(txError.message)
@@ -461,20 +489,25 @@ export async function getFinancialOverviewSummary(
   // Transacciones del mes
   const { data: txs } = await supabase
     .from('financial_transactions')
-    .select('amount, transaction_type, is_transfer')
+    .select('amount, transaction_type, is_transfer, category_id')
     .eq('user_id', userId)
     .gte('transaction_date', startOfMonth)
     .lte('transaction_date', endOfMonth)
 
   let incomeThisMonth = 0
   let expensesThisMonth = 0
+  const expensesByCategory: Record<string, number> = {}
 
   for (const t of txs || []) {
     if (t.is_transfer) continue
     if (t.transaction_type === 'income') {
       incomeThisMonth += Number(t.amount)
     } else if (t.transaction_type === 'expense') {
-      expensesThisMonth += Number(t.amount)
+      const amount = Number(t.amount)
+      expensesThisMonth += amount
+      if (t.category_id) {
+        expensesByCategory[t.category_id] = (expensesByCategory[t.category_id] || 0) + amount
+      }
     }
   }
 
@@ -502,5 +535,6 @@ export async function getFinancialOverviewSummary(
     totalAccountsBalance,
     monthlyBudgetLimit,
     budgetSpent: expensesThisMonth,
+    expensesByCategory,
   }
 }

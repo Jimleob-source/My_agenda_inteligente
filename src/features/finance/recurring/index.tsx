@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { CurrencyInput } from '@/components/ui/currency-input'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -292,13 +293,11 @@ export function FinanceRecurringPage() {
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Monto (COP)
                   </label>
-                  <Input
-                    type="number"
-                    step="any"
+                  <CurrencyInput
                     className="mt-1 font-semibold"
                     placeholder="0"
                     value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
+                    onValueChange={setAmount}
                     required
                   />
                 </div>

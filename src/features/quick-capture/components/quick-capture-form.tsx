@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { useAuth } from '@/app/providers'
 import { Button } from '@/components/ui/button'
+import { CurrencyInput } from '@/components/ui/currency-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -350,15 +351,11 @@ function FinanceFields({
     <>
       <div className="space-y-1.5">
         <Label htmlFor={`quick-amount-${typeLabel}`}>Monto (COP)</Label>
-        <Input
+        <CurrencyInput
           id={`quick-amount-${typeLabel}`}
-          type="number"
-          inputMode="decimal"
-          step="any"
-          min="0"
           placeholder="0"
           value={amount}
-          onChange={(e) => onAmountChange(e.target.value)}
+          onValueChange={onAmountChange}
           className="h-12 text-xl font-semibold"
           autoFocus
         />

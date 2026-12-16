@@ -1,11 +1,26 @@
-import { Banknote, CreditCard, Pencil, Plus, ShieldCheck, Wallet } from 'lucide-react'
+import { format, parseISO, startOfMonth, subDays } from 'date-fns'
+import { es } from 'date-fns/locale'
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Banknote,
+  CreditCard,
+  ExternalLink,
+  History,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  Wallet,
+} from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useAuth } from '@/app/providers'
 import { EmptyState, PageHeader } from '@/components/shared'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { CurrencyInput } from '@/components/ui/currency-input'
 import {
   Dialog,
   DialogContent,
@@ -23,8 +38,24 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { ROUTES } from '@/lib/constants'
 import type { FinancialAccountWithBalance } from '../api/finance-api'
-import { useCreateAccount, useUpdateAccount, useUserAccounts } from '../hooks/use-finance'
+import {
+  useCreateAccount,
+  useUpdateAccount,
+  useUserAccounts,
+  useUserTransactions,
+} from '../hooks/use-finance'
+
+type AccountMovementsPeriod = 'last_30_days' | 'this_month' | 'last_90_days' | 'all'
+
+function resolveStartDate(period: AccountMovementsPeriod): string | undefined {
+  const today = new Date()
+  if (period === 'last_30_days') return format(subDays(today, 30), 'yyyy-MM-dd')
+  if (period === 'this_month') return format(startOfMonth(today), 'yyyy-MM-dd')
+  if (period === 'last_90_days') return format(subDays(today, 90), 'yyyy-MM-dd')
+  return undefined
+}
 
 const ACCOUNT_TYPE_LABELS: Record<string, string> = {
   savings: 'Ahorros',
@@ -42,12 +73,30 @@ export function FinanceAccountsPage() {
 
   const [isOpen, setIsOpen] = useState(false)
   const [editingAccount, setEditingAccount] = useState<FinancialAccountWithBalance | null>(null)
+  const [viewingAccount, setViewingAccount] = useState<FinancialAccountWithBalance | null>(null)
+  const [movementsPeriod, setMovementsPeriod] = useState<AccountMovementsPeriod>('last_30_days')
   const [balanceMode, setBalanceMode] = useState<'initial' | 'current'>('initial')
   const [name, setName] = useState('')
   const [institution, setInstitution] = useState('')
   const [accountType, setAccountType] = useState('savings')
   const [balanceInput, setBalanceInput] = useState('')
   const [currency, setCurrency] = useState('COP')
+
+  const movementsStartDate = resolveStartDate(movementsPeriod)
+  const { data: accountMovements = [], isLoading: isLoadingMovements } = useUserTransactions(
+    viewingAccount ? user?.id : null,
+    500,
+    viewingAccount ? { accountId: viewingAccount.id, startDate: movementsStartDate } : undefined,
+  )
+
+  const periodIncome = accountMovements.reduce(
+    (sum, tx) => (tx.transaction_type === 'income' ? sum + Number(tx.amount) : sum),
+    0,
+  )
+  const periodExpenses = accountMovements.reduce(
+    (sum, tx) => (tx.transaction_type === 'expense' ? sum + Number(tx.amount) : sum),
+    0,
+  )
 
   const isSaving = createAccountMutation.isPending || updateAccountMutation.isPending
 
@@ -243,7 +292,10 @@ export function FinanceAccountsPage() {
             return (
               <Card
                 key={acc.id}
-                onClick={() => handleOpenEdit(acc)}
+                onClick={() => {
+                  setViewingAccount(acc)
+                  setMovementsPeriod('last_30_days')
+                }}
                 className="relative cursor-pointer overflow-hidden transition-shadow hover:shadow-md"
               >
                 <div className="absolute top-0 left-0 right-0 h-1.5 bg-primary" />
@@ -311,12 +363,189 @@ export function FinanceAccountsPage() {
                       ) : null}
                     </div>
                   </div>
+
+                  <div className="mt-4 flex items-center gap-2 border-t border-border pt-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="flex-1 text-xs"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setViewingAccount(acc)
+                        setMovementsPeriod('last_30_days')
+                      }}
+                    >
+                      <History className="mr-1.5 size-3.5" />
+                      Ver movimientos
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="text-xs"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleOpenEdit(acc)
+                      }}
+                    >
+                      <Pencil className="mr-1 size-3.5" />
+                      Editar
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
             )
           })}
         </div>
       )}
+
+      {/* Diálogo Ver Movimientos de la Cuenta */}
+      <Dialog
+        open={Boolean(viewingAccount)}
+        onOpenChange={(open) => !open && setViewingAccount(null)}
+      >
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Movimientos de {viewingAccount?.name}</DialogTitle>
+            <DialogDescription>
+              Consulta el detalle de ingresos y gastos asociados a esta cuenta.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {/* Selector de período */}
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: 'last_30_days', label: 'Último mes' },
+                  { id: 'this_month', label: 'Este mes' },
+                  { id: 'last_90_days', label: 'Últimos 3 meses' },
+                  { id: 'all', label: 'Todos' },
+                ] as const
+              ).map((option) => (
+                <Button
+                  key={option.id}
+                  type="button"
+                  size="sm"
+                  variant={movementsPeriod === option.id ? 'default' : 'outline'}
+                  className="h-7 text-xs"
+                  onClick={() => setMovementsPeriod(option.id)}
+                >
+                  {option.label}
+                </Button>
+              ))}
+            </div>
+
+            {/* Resumen del período seleccionado */}
+            {viewingAccount ? (
+              <div className="grid grid-cols-3 gap-2 rounded-lg border bg-muted/20 p-3 text-xs">
+                <div>
+                  <span className="block text-muted-foreground">Ingresos</span>
+                  <span className="font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    +{formatCurrency(periodIncome, viewingAccount.currency)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-muted-foreground">Gastos</span>
+                  <span className="font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                    -{formatCurrency(periodExpenses, viewingAccount.currency)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-muted-foreground">Movimientos</span>
+                  <span className="font-semibold text-foreground">{accountMovements.length}</span>
+                </div>
+              </div>
+            ) : null}
+
+            {/* Listado de movimientos */}
+            {isLoadingMovements ? (
+              <div className="space-y-2">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+            ) : accountMovements.length === 0 ? (
+              <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
+                No hay movimientos registrados para esta cuenta en el período seleccionado.
+              </div>
+            ) : (
+              <div className="max-h-96 divide-y overflow-y-auto rounded-lg border">
+                {accountMovements.map((tx) => {
+                  const isIncome = tx.transaction_type === 'income'
+                  return (
+                    <div
+                      key={tx.id}
+                      className="flex items-center justify-between gap-3 p-3 text-xs hover:bg-muted/30"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={`flex size-7 shrink-0 items-center justify-center rounded-full ${
+                            isIncome
+                              ? 'bg-emerald-500/10 text-emerald-600'
+                              : 'bg-rose-500/10 text-rose-600'
+                          }`}
+                        >
+                          {isIncome ? (
+                            <ArrowDownRight className="size-3.5" />
+                          ) : (
+                            <ArrowUpRight className="size-3.5" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-medium text-foreground truncate">{tx.description}</p>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <span>
+                              {format(parseISO(tx.transaction_date), "d 'de' MMM, yyyy", {
+                                locale: es,
+                              })}
+                            </span>
+                            {tx.category ? (
+                              <>
+                                <span>·</span>
+                                <Badge variant="outline" className="h-4 px-1 text-[10px]">
+                                  {tx.category.name}
+                                </Badge>
+                              </>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 font-semibold tabular-nums ${
+                          isIncome
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {isIncome ? '+' : '-'}{' '}
+                        {formatCurrency(Number(tx.amount), viewingAccount?.currency || 'COP')}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="flex-row justify-between sm:justify-between">
+            {viewingAccount ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link to={`${ROUTES.FINANCE.TRANSACTIONS}?account=${viewingAccount.id}`}>
+                  <ExternalLink className="mr-1.5 size-3.5" />
+                  Editar en Ingresos y gastos
+                </Link>
+              </Button>
+            ) : (
+              <span />
+            )}
+            <Button variant="secondary" size="sm" onClick={() => setViewingAccount(null)}>
+              Cerrar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Diálogo Crear / Editar Cuenta */}
       <Dialog open={isOpen} onOpenChange={setIsOpen}>
@@ -425,13 +654,12 @@ export function FinanceAccountsPage() {
                     ? 'Saldo disponible actual deseado'
                     : 'Saldo inicial'}
                 </label>
-                <Input
-                  type="number"
-                  step="any"
+                <CurrencyInput
+                  allowNegative
                   className="mt-1.5"
                   placeholder="0"
                   value={balanceInput}
-                  onChange={(e) => setBalanceInput(e.target.value)}
+                  onValueChange={setBalanceInput}
                 />
 
                 {editingAccount ? (

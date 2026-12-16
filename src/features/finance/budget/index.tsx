@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { CurrencyInput } from '@/components/ui/currency-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -305,20 +306,25 @@ export function FinanceBudgetPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
-              Monto disponible
+              {budgetLimit - totalSpent >= 0 ? 'Monto disponible' : 'Presupuesto excedido'}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div
-              className={`text-2xl font-bold ${
+              className={`text-2xl font-bold tabular-nums ${
                 budgetLimit - totalSpent >= 0
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : 'text-rose-600 dark:text-rose-400'
               }`}
             >
-              {formatCurrency(Math.max(0, budgetLimit - totalSpent))}
+              {budgetLimit - totalSpent < 0 ? '-' : ''}
+              {formatCurrency(Math.abs(budgetLimit - totalSpent))}
             </div>
-            <p className="text-xs text-muted-foreground mt-1">Margen restante para el período</p>
+            <p className="text-xs text-muted-foreground mt-1">
+              {budgetLimit - totalSpent >= 0
+                ? 'Margen restante para el período'
+                : 'Superaste el tope mensual presupuestado'}
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -338,13 +344,11 @@ export function FinanceBudgetPage() {
               <label className="text-xs font-semibold uppercase text-muted-foreground">
                 Presupuesto total (COP)
               </label>
-              <Input
-                type="number"
-                step="any"
+              <CurrencyInput
                 className="mt-1.5 text-lg font-semibold"
                 placeholder="0"
                 value={totalAmount}
-                onChange={(e) => setTotalAmount(e.target.value)}
+                onValueChange={setTotalAmount}
               />
             </div>
 
@@ -462,43 +466,94 @@ export function FinanceBudgetPage() {
                       ),
                   )
 
+                  const allocated = Number(row.allocated_amount) || 0
+                  const spentInCategory = summary?.expensesByCategory?.[row.category_id] || 0
+                  const remainingInCategory = allocated - spentInCategory
+                  const isOverBudget = remainingInCategory < 0
+                  const categoryPct =
+                    allocated > 0
+                      ? Math.round((spentInCategory / allocated) * 100)
+                      : spentInCategory > 0
+                        ? 100
+                        : 0
+                  const barWidth = Math.min(100, categoryPct)
+
                   return (
-                    <div key={idx} className="flex items-center gap-3 rounded-lg border p-3">
-                      <div className="flex-1">
-                        <Select
-                          value={row.category_id}
-                          onValueChange={(val) => handleCategoryChange(idx, val)}
+                    <div key={idx} className="space-y-3 rounded-lg border p-3.5">
+                      <div className="flex items-center gap-3">
+                        <div className="flex-1">
+                          <Select
+                            value={row.category_id}
+                            onValueChange={(val) => handleCategoryChange(idx, val)}
+                          >
+                            <SelectTrigger>
+                              <SelectValue placeholder="Selecciona una categoría" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {availableForRow.map((c) => (
+                                <SelectItem key={c.id} value={c.id}>
+                                  {c.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        <div className="w-44">
+                          <CurrencyInput
+                            placeholder="Monto"
+                            value={row.allocated_amount || ''}
+                            onValueChange={(val) => handleAmountChange(idx, Number(val) || 0)}
+                          />
+                        </div>
+
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-muted-foreground hover:text-destructive h-9 w-9 shrink-0"
+                          onClick={() => handleRemoveCategoryRow(idx)}
                         >
-                          <SelectTrigger>
-                            <SelectValue placeholder="Selecciona una categoría" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {availableForRow.map((c) => (
-                              <SelectItem key={c.id} value={c.id}>
-                                {c.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
                       </div>
 
-                      <div className="w-44">
-                        <Input
-                          type="number"
-                          placeholder="Monto"
-                          value={row.allocated_amount || ''}
-                          onChange={(e) => handleAmountChange(idx, Number(e.target.value) || 0)}
-                        />
+                      {/* Progreso de consumo mensual de esta categoría */}
+                      <div className="space-y-1.5">
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+                          <div
+                            className={`h-full transition-all ${
+                              isOverBudget ? 'bg-rose-500' : 'bg-emerald-500'
+                            }`}
+                            style={{ width: `${barWidth}%` }}
+                          />
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="text-muted-foreground tabular-nums">
+                            Consumido:{' '}
+                            <strong
+                              className={
+                                isOverBudget
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-foreground'
+                              }
+                            >
+                              {formatCurrency(spentInCategory)}
+                            </strong>{' '}
+                            ({categoryPct}%)
+                          </span>
+                          <span
+                            className={`font-semibold tabular-nums ${
+                              isOverBudget
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-emerald-600 dark:text-emerald-400'
+                            }`}
+                          >
+                            {isOverBudget
+                              ? `Excedido: -${formatCurrency(Math.abs(remainingInCategory))}`
+                              : `Disponible: ${formatCurrency(remainingInCategory)}`}
+                          </span>
+                        </div>
                       </div>
-
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="text-muted-foreground hover:text-destructive h-9 w-9 shrink-0"
-                        onClick={() => handleRemoveCategoryRow(idx)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
                     </div>
                   )
                 })}

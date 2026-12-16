@@ -16,6 +16,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { CurrencyInput } from '@/components/ui/currency-input'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
@@ -317,13 +318,11 @@ export function FinanceSavingsPage() {
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Monto objetivo (COP)
                   </label>
-                  <Input
-                    type="number"
-                    step="any"
+                  <CurrencyInput
                     className="mt-1.5"
                     placeholder="0"
                     value={targetAmount}
-                    onChange={(e) => setTargetAmount(e.target.value)}
+                    onValueChange={setTargetAmount}
                     required
                   />
                 </div>
@@ -332,13 +331,11 @@ export function FinanceSavingsPage() {
                   <label className="text-xs font-semibold uppercase text-muted-foreground">
                     Monto inicial (COP)
                   </label>
-                  <Input
-                    type="number"
-                    step="any"
+                  <CurrencyInput
                     className="mt-1.5"
                     placeholder="0"
                     value={currentAmount}
-                    onChange={(e) => setCurrentAmount(e.target.value)}
+                    onValueChange={setCurrentAmount}
                   />
                 </div>
               </div>
@@ -382,14 +379,12 @@ export function FinanceSavingsPage() {
                 <label className="text-xs font-semibold uppercase text-muted-foreground">
                   Monto a ingresar (COP)
                 </label>
-                <Input
-                  type="number"
-                  step="any"
+                <CurrencyInput
                   autoFocus
                   className="mt-1.5 text-lg font-semibold"
                   placeholder="0"
                   value={depositAmount}
-                  onChange={(e) => setDepositAmount(e.target.value)}
+                  onValueChange={setDepositAmount}
                   required
                 />
               </div>
