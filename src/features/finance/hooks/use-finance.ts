@@ -8,6 +8,7 @@ import {
   deleteFinancialTransaction,
   getFinancialOverviewSummary,
   getMonthlyBudget,
+  getMonthlyExpensesBreakdown,
   getUserAccounts,
   getUserCategories,
   getUserSavingsGoals,
@@ -233,5 +234,18 @@ export function useFinancialOverviewSummary(userId?: string | null, monthStr?: s
             expensesByCategory: {} as Record<string, number>,
           }),
     enabled: Boolean(userId && monthStr),
+  })
+}
+
+export function useMonthlyExpensesBreakdown(
+  userId?: string | null,
+  monthStr?: string,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: [...FINANCE_KEYS.summary, 'expenses_breakdown', userId, monthStr],
+    queryFn: () =>
+      userId && monthStr ? getMonthlyExpensesBreakdown(userId, monthStr) : Promise.resolve([]),
+    enabled: Boolean(userId && monthStr && enabled),
   })
 }

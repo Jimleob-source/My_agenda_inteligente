@@ -1,8 +1,23 @@
-import { ChevronLeft, ChevronRight, PieChart, Plus, Save, Sparkles, Tag, Trash2 } from 'lucide-react'
+import { format, parseISO } from 'date-fns'
+import { es } from 'date-fns/locale'
+import {
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  ListFilter,
+  PieChart,
+  Plus,
+  Save,
+  Sparkles,
+  Tag,
+  Trash2,
+  Wallet,
+} from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useAuth } from '@/app/providers'
 import { PageHeader } from '@/components/shared'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import {
@@ -29,6 +44,7 @@ import {
   useCreateDefaultExpenseCategories,
   useFinancialOverviewSummary,
   useMonthlyBudget,
+  useMonthlyExpensesBreakdown,
   useSaveMonthlyBudget,
   useUserCategories,
 } from '../hooks/use-finance'
@@ -84,6 +100,46 @@ export function FinanceBudgetPage() {
   const [categoryDialogOpen, setCategoryDialogOpen] = useState(false)
   const [newCategoryName, setNewCategoryName] = useState('')
   const [newCategoryColor, setNewCategoryColor] = useState<string>(CATEGORY_COLOR_PALETTE[0])
+
+  // Modal Desglose de gastos ejecutados
+  const [breakdownOpen, setBreakdownOpen] = useState(false)
+  const [breakdownCategoryFilter, setBreakdownCategoryFilter] = useState<string>('all')
+  const [breakdownSourceFilter, setBreakdownSourceFilter] = useState<
+    'all' | 'transaction' | 'credit_card'
+  >('all')
+
+  const { data: monthlyExpenses = [], isLoading: isLoadingBreakdown } = useMonthlyExpensesBreakdown(
+    user?.id,
+    monthStr,
+    breakdownOpen,
+  )
+
+  const openExpensesBreakdown = (categoryFilter = 'all') => {
+    setBreakdownCategoryFilter(categoryFilter)
+    setBreakdownSourceFilter('all')
+    setBreakdownOpen(true)
+  }
+
+  const filteredBreakdown = monthlyExpenses.filter((item) => {
+    if (breakdownSourceFilter !== 'all' && item.source !== breakdownSourceFilter) {
+      return false
+    }
+    if (breakdownCategoryFilter === 'uncategorized') {
+      return !item.category_id
+    }
+    if (breakdownCategoryFilter !== 'all') {
+      return item.category_id === breakdownCategoryFilter
+    }
+    return true
+  })
+
+  const filteredBreakdownTotal = filteredBreakdown.reduce((sum, item) => sum + item.amount, 0)
+  const filteredAccountsTotal = filteredBreakdown
+    .filter((i) => i.source === 'transaction')
+    .reduce((sum, item) => sum + item.amount, 0)
+  const filteredCardsTotal = filteredBreakdown
+    .filter((i) => i.source === 'credit_card')
+    .reduce((sum, item) => sum + item.amount, 0)
 
   // Clave del presupuesto cargado para sincronizar estado sin setState en el cuerpo síncrono del efecto
   const [syncedKey, setSyncedKey] = useState<string>('')
@@ -287,18 +343,34 @@ export function FinanceBudgetPage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-2">
+        <Card
+          onClick={() => openExpensesBreakdown('all')}
+          className="cursor-pointer transition-colors hover:border-primary/40"
+        >
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
               Gasto ejecutado este mes
             </CardTitle>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-xs text-primary"
+              onClick={(e) => {
+                e.stopPropagation()
+                openExpensesBreakdown('all')
+              }}
+            >
+              <ListFilter className="mr-1 size-3" />
+              Ver desglose
+            </Button>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-rose-600 dark:text-rose-400">
+            <div className="text-2xl font-bold text-rose-600 dark:text-rose-400 tabular-nums">
               {formatCurrency(totalSpent)}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              {consumedPct}% del presupuesto consumido
+              {consumedPct}% del presupuesto consumido · Cuentas y tarjetas
             </p>
           </CardContent>
         </Card>
@@ -528,19 +600,30 @@ export function FinanceBudgetPage() {
                           />
                         </div>
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="text-muted-foreground tabular-nums">
-                            Consumido:{' '}
-                            <strong
-                              className={
-                                isOverBudget
-                                  ? 'text-rose-600 dark:text-rose-400'
-                                  : 'text-foreground'
-                              }
-                            >
-                              {formatCurrency(spentInCategory)}
-                            </strong>{' '}
-                            ({categoryPct}%)
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-muted-foreground tabular-nums">
+                              Consumido:{' '}
+                              <strong
+                                className={
+                                  isOverBudget
+                                    ? 'text-rose-600 dark:text-rose-400'
+                                    : 'text-foreground'
+                                }
+                              >
+                                {formatCurrency(spentInCategory)}
+                              </strong>{' '}
+                              ({categoryPct}%)
+                            </span>
+                            {spentInCategory > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => openExpensesBreakdown(row.category_id)}
+                                className="text-[11px] font-medium text-primary underline-offset-2 hover:underline"
+                              >
+                                Ver gastos
+                              </button>
+                            ) : null}
+                          </div>
                           <span
                             className={`font-semibold tabular-nums ${
                               isOverBudget
@@ -562,6 +645,145 @@ export function FinanceBudgetPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Modal Desglose de Gastos Ejecutados */}
+      <Dialog open={breakdownOpen} onOpenChange={setBreakdownOpen}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              Desglose de gastos — {monthNames[month - 1]} {year}
+            </DialogTitle>
+            <DialogDescription>
+              Detalle de todos los gastos registrados en cuentas y compras con tarjeta de crédito
+              durante este mes.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            {/* Filtros */}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Select value={breakdownCategoryFilter} onValueChange={setBreakdownCategoryFilter}>
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue placeholder="Todas las categorías" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todas las categorías</SelectItem>
+                  <SelectItem value="uncategorized">Sin categoría</SelectItem>
+                  {expenseCategories.map((cat) => (
+                    <SelectItem key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select
+                value={breakdownSourceFilter}
+                onValueChange={(v) =>
+                  setBreakdownSourceFilter(v as 'all' | 'transaction' | 'credit_card')
+                }
+              >
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos los orígenes</SelectItem>
+                  <SelectItem value="transaction">Solo cuentas / efectivo</SelectItem>
+                  <SelectItem value="credit_card">Solo tarjetas de crédito</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Resumen del desglose */}
+            <div className="grid grid-cols-3 gap-2 rounded-lg border bg-muted/20 p-3 text-xs">
+              <div>
+                <span className="block text-muted-foreground">Total filtrado</span>
+                <span className="font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                  {formatCurrency(filteredBreakdownTotal)}
+                </span>
+              </div>
+              <div>
+                <span className="block text-muted-foreground">Cuentas / Efectivo</span>
+                <span className="font-semibold text-foreground tabular-nums">
+                  {formatCurrency(filteredAccountsTotal)}
+                </span>
+              </div>
+              <div>
+                <span className="block text-muted-foreground">Tarjetas de crédito</span>
+                <span className="font-semibold text-foreground tabular-nums">
+                  {formatCurrency(filteredCardsTotal)}
+                </span>
+              </div>
+            </div>
+
+            {/* Lista de gastos */}
+            {isLoadingBreakdown ? (
+              <div className="space-y-2">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+              </div>
+            ) : filteredBreakdown.length === 0 ? (
+              <div className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
+                No hay gastos ejecutados que coincidan con este filtro en {monthNames[month - 1]}{' '}
+                {year}.
+              </div>
+            ) : (
+              <div className="max-h-96 divide-y overflow-y-auto rounded-lg border">
+                {filteredBreakdown.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 p-3 text-xs hover:bg-muted/30"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`flex size-7 shrink-0 items-center justify-center rounded-full ${
+                          item.source === 'credit_card'
+                            ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400'
+                            : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {item.source === 'credit_card' ? (
+                          <CreditCard className="size-3.5" />
+                        ) : (
+                          <Wallet className="size-3.5" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-medium text-foreground truncate">{item.description}</p>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                          <span>
+                            {format(parseISO(item.date), "d 'de' MMM, yyyy", { locale: es })}
+                          </span>
+                          <span>·</span>
+                          <span>{item.source_name}</span>
+                          <span>·</span>
+                          <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                            {item.category_name || 'Sin categoría'}
+                          </Badge>
+                        </div>
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                      -{formatCurrency(item.amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter className="flex-row items-center justify-between sm:justify-between">
+            <span className="text-xs text-muted-foreground">
+              {filteredBreakdown.length}{' '}
+              {filteredBreakdown.length === 1 ? 'gasto registrado' : 'gastos registrados'}
+            </span>
+            <Button variant="outline" size="sm" onClick={() => setBreakdownOpen(false)}>
+              Cerrar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={categoryDialogOpen} onOpenChange={setCategoryDialogOpen}>
         <DialogContent className="sm:max-w-[420px]">

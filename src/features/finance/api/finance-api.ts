@@ -43,6 +43,17 @@ export interface FinancialSummary {
   expensesByCategory: Record<string, number>
 }
 
+export interface MonthlyExpenseItem {
+  id: string
+  source: 'transaction' | 'credit_card'
+  description: string
+  amount: number
+  date: string
+  category_id: string | null
+  category_name: string | null
+  source_name: string
+}
+
 // ==========================================
 // 1. CUENTAS FINANCIERAS
 // ==========================================
@@ -558,4 +569,74 @@ export async function getFinancialOverviewSummary(
     budgetSpent: expensesThisMonth,
     expensesByCategory,
   }
+}
+
+export async function getMonthlyExpensesBreakdown(
+  userId: string,
+  monthStr: string,
+): Promise<MonthlyExpenseItem[]> {
+  const supabase = requireSupabaseClient()
+  const { startOfMonth, endOfMonth } = getMonthDateBounds(monthStr)
+
+  const [txsRes, cardsPurchasesRes, categoriesRes, accountsRes, cardsRes] = await Promise.all([
+    supabase
+      .from('financial_transactions')
+      .select('id, description, amount, transaction_date, category_id, account_id, related_card_purchase_id')
+      .eq('user_id', userId)
+      .eq('transaction_type', 'expense')
+      .eq('is_transfer', false)
+      .gte('transaction_date', startOfMonth)
+      .lte('transaction_date', endOfMonth),
+    supabase
+      .from('credit_card_purchases')
+      .select('id, description, total_amount, purchase_date, category_id, card_id')
+      .eq('user_id', userId)
+      .gte('purchase_date', startOfMonth)
+      .lte('purchase_date', endOfMonth),
+    supabase.from('financial_categories').select('id, name').eq('user_id', userId),
+    supabase.from('financial_accounts').select('id, name').eq('user_id', userId),
+    supabase.from('credit_cards').select('id, name').eq('user_id', userId),
+  ])
+
+  if (txsRes.error) throw new Error(txsRes.error.message)
+  if (cardsPurchasesRes.error) throw new Error(cardsPurchasesRes.error.message)
+
+  const categoriesMap = new Map((categoriesRes.data || []).map((c) => [c.id, c.name]))
+  const accountsMap = new Map((accountsRes.data || []).map((a) => [a.id, a.name]))
+  const cardsMap = new Map((cardsRes.data || []).map((c) => [c.id, c.name]))
+
+  const linkedCardPurchaseIds = new Set<string>()
+  const items: MonthlyExpenseItem[] = []
+
+  for (const tx of txsRes.data || []) {
+    if (tx.related_card_purchase_id) {
+      linkedCardPurchaseIds.add(tx.related_card_purchase_id)
+    }
+    items.push({
+      id: `tx-${tx.id}`,
+      source: 'transaction',
+      description: tx.description,
+      amount: Number(tx.amount),
+      date: tx.transaction_date,
+      category_id: tx.category_id,
+      category_name: tx.category_id ? categoriesMap.get(tx.category_id) || null : null,
+      source_name: tx.account_id ? accountsMap.get(tx.account_id) || 'Cuenta' : 'General',
+    })
+  }
+
+  for (const cp of cardsPurchasesRes.data || []) {
+    if (linkedCardPurchaseIds.has(cp.id)) continue
+    items.push({
+      id: `cp-${cp.id}`,
+      source: 'credit_card',
+      description: cp.description,
+      amount: Number(cp.total_amount),
+      date: cp.purchase_date,
+      category_id: cp.category_id,
+      category_name: cp.category_id ? categoriesMap.get(cp.category_id) || null : null,
+      source_name: cardsMap.get(cp.card_id) || 'Tarjeta de crédito',
+    })
+  }
+
+  return items.sort((a, b) => b.date.localeCompare(a.date))
 }
