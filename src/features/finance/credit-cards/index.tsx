@@ -96,6 +96,7 @@ export function FinanceCreditCardsPage() {
 
   // Modal Ver Cuotas/Compras
   const [viewCardId, setViewCardId] = useState<string | null>(null)
+  const [returnToViewCardId, setReturnToViewCardId] = useState<string | null>(null)
   const { data: cardPurchases = [], isLoading: isLoadingPurchases } =
     useCreditCardPurchases(viewCardId)
 
@@ -217,7 +218,20 @@ export function FinanceCreditCardsPage() {
     }
   }
 
+  const closePurchaseDialog = () => {
+    setIsPurchaseOpen(false)
+    setEditingPurchase(null)
+    if (returnToViewCardId) {
+      setViewCardId(returnToViewCardId)
+      setReturnToViewCardId(null)
+    }
+  }
+
   const handleOpenCreatePurchase = (card: CreditCard) => {
+    if (viewCardId) {
+      setReturnToViewCardId(viewCardId)
+      setViewCardId(null)
+    }
     setSelectedCard(card)
     setEditingPurchase(null)
     setDescription('')
@@ -229,6 +243,10 @@ export function FinanceCreditCardsPage() {
   }
 
   const handleOpenEditPurchase = (purchase: CreditCardPurchase) => {
+    if (viewCardId) {
+      setReturnToViewCardId(viewCardId)
+      setViewCardId(null)
+    }
     const parentCard = cards.find((c) => c.id === purchase.card_id) ?? null
     setSelectedCard(parentCard)
     setEditingPurchase(purchase)
@@ -287,8 +305,7 @@ export function FinanceCreditCardsPage() {
       setTotalAmount('')
       setInstallments('1')
       setPurchaseCategoryId('none')
-      setEditingPurchase(null)
-      setIsPurchaseOpen(false)
+      closePurchaseDialog()
     } catch (err: unknown) {
       const msg =
         err instanceof Error
@@ -671,8 +688,11 @@ export function FinanceCreditCardsPage() {
       <Dialog
         open={isPurchaseOpen}
         onOpenChange={(open) => {
-          setIsPurchaseOpen(open)
-          if (!open) setEditingPurchase(null)
+          if (!open) {
+            closePurchaseDialog()
+          } else {
+            setIsPurchaseOpen(true)
+          }
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -781,7 +801,7 @@ export function FinanceCreditCardsPage() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsPurchaseOpen(false)}
+                onClick={closePurchaseDialog}
                 disabled={isSavingPurchase}
               >
                 Cancelar
@@ -824,7 +844,8 @@ export function FinanceCreditCardsPage() {
                 {cardPurchases.map((cp) => (
                   <div
                     key={cp.id}
-                    className="p-3 text-sm space-y-1.5 transition-colors hover:bg-muted/30"
+                    onClick={() => handleOpenEditPurchase(cp)}
+                    className="cursor-pointer p-3 text-sm space-y-1.5 transition-colors hover:bg-muted/30"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -851,7 +872,10 @@ export function FinanceCreditCardsPage() {
                           variant="ghost"
                           size="icon"
                           className="size-7 text-muted-foreground hover:text-foreground"
-                          onClick={() => handleOpenEditPurchase(cp)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleOpenEditPurchase(cp)
+                          }}
                           aria-label={`Editar compra ${cp.description}`}
                           title="Editar compra"
                         >
@@ -862,7 +886,10 @@ export function FinanceCreditCardsPage() {
                           variant="ghost"
                           size="icon"
                           className="size-7 text-muted-foreground hover:text-destructive"
-                          onClick={() => setPurchaseToDelete(cp)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setPurchaseToDelete(cp)
+                          }}
                           aria-label={`Eliminar compra ${cp.description}`}
                           title="Eliminar compra"
                         >
