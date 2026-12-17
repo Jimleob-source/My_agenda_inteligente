@@ -486,19 +486,31 @@ export async function getFinancialOverviewSummary(
 
   const { monthDate, startOfMonth, endOfMonth } = getMonthDateBounds(monthStr)
 
-  // Transacciones del mes
-  const { data: txs } = await supabase
-    .from('financial_transactions')
-    .select('amount, transaction_type, is_transfer, category_id')
-    .eq('user_id', userId)
-    .gte('transaction_date', startOfMonth)
-    .lte('transaction_date', endOfMonth)
+  // Transacciones y compras con tarjeta de crédito del mes
+  const [{ data: txs }, { data: cardPurchases }] = await Promise.all([
+    supabase
+      .from('financial_transactions')
+      .select('amount, transaction_type, is_transfer, category_id, related_card_purchase_id')
+      .eq('user_id', userId)
+      .gte('transaction_date', startOfMonth)
+      .lte('transaction_date', endOfMonth),
+    supabase
+      .from('credit_card_purchases')
+      .select('id, total_amount, category_id')
+      .eq('user_id', userId)
+      .gte('purchase_date', startOfMonth)
+      .lte('purchase_date', endOfMonth),
+  ])
 
   let incomeThisMonth = 0
   let expensesThisMonth = 0
   const expensesByCategory: Record<string, number> = {}
+  const linkedCardPurchaseIds = new Set<string>()
 
   for (const t of txs || []) {
+    if (t.related_card_purchase_id) {
+      linkedCardPurchaseIds.add(t.related_card_purchase_id)
+    }
     if (t.is_transfer) continue
     if (t.transaction_type === 'income') {
       incomeThisMonth += Number(t.amount)
@@ -508,6 +520,15 @@ export async function getFinancialOverviewSummary(
       if (t.category_id) {
         expensesByCategory[t.category_id] = (expensesByCategory[t.category_id] || 0) + amount
       }
+    }
+  }
+
+  for (const cp of cardPurchases || []) {
+    if (linkedCardPurchaseIds.has(cp.id)) continue
+    const amount = Number(cp.total_amount)
+    expensesThisMonth += amount
+    if (cp.category_id) {
+      expensesByCategory[cp.category_id] = (expensesByCategory[cp.category_id] || 0) + amount
     }
   }
 

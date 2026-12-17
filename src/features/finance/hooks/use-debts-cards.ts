@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { FINANCE_KEYS } from './use-finance'
 import {
   createCreditCard,
   createCreditCardPurchaseWithInstallments,
@@ -156,6 +157,9 @@ export function useCreateCardPurchase() {
       queryClient.invalidateQueries({
         queryKey: DEBT_CARD_KEYS.cardPurchases(vars.purchase.card_id),
       })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.summary })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.budget })
+      queryClient.invalidateQueries({ queryKey: ['finance_reports'] })
     },
   })
 }
@@ -173,6 +177,7 @@ export function useUpdateCardPurchase() {
         total_amount: number
         installments: number
         purchase_date: string
+        category_id: string | null
       }
     }) => updateCreditCardPurchaseWithInstallments(oldPurchase, updates),
     onSuccess: (_data, vars) => {
@@ -180,6 +185,9 @@ export function useUpdateCardPurchase() {
       queryClient.invalidateQueries({
         queryKey: DEBT_CARD_KEYS.cardPurchases(vars.oldPurchase.card_id),
       })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.summary })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.budget })
+      queryClient.invalidateQueries({ queryKey: ['finance_reports'] })
     },
   })
 }
@@ -193,6 +201,9 @@ export function useDeleteCardPurchase() {
       queryClient.invalidateQueries({
         queryKey: DEBT_CARD_KEYS.cardPurchases(purchase.card_id),
       })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.summary })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.budget })
+      queryClient.invalidateQueries({ queryKey: ['finance_reports'] })
     },
   })
 }

@@ -34,6 +34,13 @@ import {
 } from '@/components/ui/dialog'
 import { CurrencyInput } from '@/components/ui/currency-input'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { CreditCard, CreditCardPurchase } from '../api/debts-cards-api'
 import {
@@ -46,10 +53,13 @@ import {
   useUpdateCreditCard,
   useUserCreditCards,
 } from '../hooks/use-debts-cards'
+import { useUserCategories } from '../hooks/use-finance'
 
 export function FinanceCreditCardsPage() {
   const { user } = useAuth()
   const { data: cards = [], isLoading } = useUserCreditCards(user?.id)
+  const { data: categories = [] } = useUserCategories(user?.id)
+  const expenseCategories = categories.filter((c) => c.transaction_type === 'expense')
   const createCardMutation = useCreateCreditCard()
   const updateCardMutation = useUpdateCreditCard()
   const deleteCardMutation = useDeleteCreditCard()
@@ -80,6 +90,7 @@ export function FinanceCreditCardsPage() {
   const [totalAmount, setTotalAmount] = useState('')
   const [installments, setInstallments] = useState('1')
   const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().split('T')[0])
+  const [purchaseCategoryId, setPurchaseCategoryId] = useState('none')
 
   const isSavingPurchase = createPurchaseMutation.isPending || updatePurchaseMutation.isPending
 
@@ -213,6 +224,7 @@ export function FinanceCreditCardsPage() {
     setTotalAmount('')
     setInstallments('1')
     setPurchaseDate(new Date().toISOString().split('T')[0])
+    setPurchaseCategoryId('none')
     setIsPurchaseOpen(true)
   }
 
@@ -224,6 +236,7 @@ export function FinanceCreditCardsPage() {
     setTotalAmount(String(purchase.total_amount))
     setInstallments(String(purchase.installments || 1))
     setPurchaseDate(purchase.purchase_date.slice(0, 10))
+    setPurchaseCategoryId(purchase.category_id || 'none')
     setIsPurchaseOpen(true)
   }
 
@@ -237,6 +250,8 @@ export function FinanceCreditCardsPage() {
     }
 
     const parsedInstallments = Math.max(1, Math.min(48, Number(installments) || 1))
+    const resolvedCategoryId =
+      purchaseCategoryId && purchaseCategoryId !== 'none' ? purchaseCategoryId : null
 
     try {
       if (editingPurchase) {
@@ -247,6 +262,7 @@ export function FinanceCreditCardsPage() {
             total_amount: amt,
             installments: parsedInstallments,
             purchase_date: purchaseDate,
+            category_id: resolvedCategoryId,
           },
         })
         toast.success('Compra y cuotas actualizadas correctamente')
@@ -260,6 +276,7 @@ export function FinanceCreditCardsPage() {
             total_amount: amt,
             installments: parsedInstallments,
             purchase_date: purchaseDate,
+            category_id: resolvedCategoryId,
           },
           currentCardBalance: Number(selectedCard.current_balance),
         })
@@ -269,6 +286,7 @@ export function FinanceCreditCardsPage() {
       setDescription('')
       setTotalAmount('')
       setInstallments('1')
+      setPurchaseCategoryId('none')
       setEditingPurchase(null)
       setIsPurchaseOpen(false)
     } catch (err: unknown) {
@@ -715,16 +733,37 @@ export function FinanceCreditCardsPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="text-xs font-semibold uppercase text-muted-foreground">
-                  Fecha de la compra
-                </label>
-                <Input
-                  type="date"
-                  className="mt-1"
-                  value={purchaseDate}
-                  onChange={(e) => setPurchaseDate(e.target.value)}
-                />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="text-xs font-semibold uppercase text-muted-foreground">
+                    Fecha de la compra
+                  </label>
+                  <Input
+                    type="date"
+                    className="mt-1"
+                    value={purchaseDate}
+                    onChange={(e) => setPurchaseDate(e.target.value)}
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold uppercase text-muted-foreground">
+                    Categoría (Presupuesto)
+                  </label>
+                  <Select value={purchaseCategoryId} onValueChange={setPurchaseCategoryId}>
+                    <SelectTrigger className="mt-1">
+                      <SelectValue placeholder="Sin categoría" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Sin categoría</SelectItem>
+                      {expenseCategories.map((cat) => (
+                        <SelectItem key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
 
               {Number(installments) > 1 && totalAmount && (
@@ -790,10 +829,17 @@ export function FinanceCreditCardsPage() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <span className="font-medium block truncate">{cp.description}</span>
-                        <span className="text-xs text-muted-foreground">
-                          {cp.installments} {cp.installments === 1 ? 'cuota' : 'cuotas'} ·{' '}
-                          {cp.purchase_date}
-                        </span>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <span>
+                            {cp.installments} {cp.installments === 1 ? 'cuota' : 'cuotas'} ·{' '}
+                            {cp.purchase_date}
+                          </span>
+                          {cp.category ? (
+                            <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                              {cp.category.name}
+                            </Badge>
+                          ) : null}
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">

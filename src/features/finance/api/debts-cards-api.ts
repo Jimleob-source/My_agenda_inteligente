@@ -15,6 +15,10 @@ export type CreditCardPurchaseInsert =
 export type CreditCardPurchaseUpdate =
   Database['public']['Tables']['credit_card_purchases']['Update']
 export type CreditCardInstallment = Database['public']['Tables']['credit_card_installments']['Row']
+export type CreditCardPurchaseWithDetails = CreditCardPurchase & {
+  installments_list?: CreditCardInstallment[]
+  category?: { id: string; name: string; color: string | null } | null
+}
 
 export type PaymentObligation = Database['public']['Tables']['payment_obligations']['Row']
 export type PaymentObligationInsert = Database['public']['Tables']['payment_obligations']['Insert']
@@ -133,7 +137,7 @@ export async function deleteCreditCard(id: string): Promise<void> {
 
 export async function getCreditCardPurchases(
   cardId: string,
-): Promise<(CreditCardPurchase & { installments_list?: CreditCardInstallment[] })[]> {
+): Promise<CreditCardPurchaseWithDetails[]> {
   const supabase = requireSupabaseClient()
   const { data: purchases, error } = await supabase
     .from('credit_card_purchases')
@@ -144,13 +148,20 @@ export async function getCreditCardPurchases(
   if (error) throw new Error(error.message)
   if (!purchases || purchases.length === 0) return []
 
-  // Cargar cuotas de cada compra
+  // Cargar cuotas y categorías de cada compra
   const purchaseIds = purchases.map((p) => p.id)
-  const { data: installments } = await supabase
-    .from('credit_card_installments')
-    .select('*')
-    .in('purchase_id', purchaseIds)
-    .order('installment_number', { ascending: true })
+  const catIds = Array.from(new Set(purchases.map((p) => p.category_id).filter(Boolean))) as string[]
+
+  const [{ data: installments }, categoriesRes] = await Promise.all([
+    supabase
+      .from('credit_card_installments')
+      .select('*')
+      .in('purchase_id', purchaseIds)
+      .order('installment_number', { ascending: true }),
+    catIds.length > 0
+      ? supabase.from('financial_categories').select('id, name, color').in('id', catIds)
+      : Promise.resolve({ data: [] as { id: string; name: string; color: string | null }[] }),
+  ])
 
   const installmentsMap = new Map<string, CreditCardInstallment[]>()
   for (const inst of installments || []) {
@@ -159,9 +170,12 @@ export async function getCreditCardPurchases(
     installmentsMap.set(inst.purchase_id, list)
   }
 
+  const categoriesMap = new Map((categoriesRes.data || []).map((c) => [c.id, c]))
+
   return purchases.map((p) => ({
     ...p,
     installments_list: installmentsMap.get(p.id) || [],
+    category: p.category_id ? categoriesMap.get(p.category_id) || null : null,
   }))
 }
 
@@ -227,6 +241,7 @@ export async function updateCreditCardPurchaseWithInstallments(
     total_amount: number
     installments: number
     purchase_date: string
+    category_id: string | null
   },
 ): Promise<CreditCardPurchase> {
   const supabase = requireSupabaseClient()
@@ -239,6 +254,7 @@ export async function updateCreditCardPurchaseWithInstallments(
       total_amount: updates.total_amount,
       installments: updates.installments,
       purchase_date: updates.purchase_date,
+      category_id: updates.category_id,
     })
     .eq('id', oldPurchase.id)
     .select()
@@ -499,16 +515,26 @@ export async function getFinancialReportsData(
 }> {
   const supabase = requireSupabaseClient()
 
-  // 1. Transacciones del año seleccionado
+  // 1. Transacciones y compras con tarjeta del año seleccionado
   const startDate = `${year}-01-01`
   const endDate = `${year}-12-31`
 
-  const { data: txs } = await supabase
-    .from('financial_transactions')
-    .select('amount, transaction_type, transaction_date, is_transfer, category_id')
-    .eq('user_id', userId)
-    .gte('transaction_date', startDate)
-    .lte('transaction_date', endDate)
+  const [{ data: txs }, { data: cardPurchases }] = await Promise.all([
+    supabase
+      .from('financial_transactions')
+      .select(
+        'amount, transaction_type, transaction_date, is_transfer, category_id, related_card_purchase_id',
+      )
+      .eq('user_id', userId)
+      .gte('transaction_date', startDate)
+      .lte('transaction_date', endDate),
+    supabase
+      .from('credit_card_purchases')
+      .select('id, total_amount, purchase_date, category_id')
+      .eq('user_id', userId)
+      .gte('purchase_date', startDate)
+      .lte('purchase_date', endDate),
+  ])
 
   const monthLabels = [
     'Ene',
@@ -533,10 +559,15 @@ export async function getFinancialReportsData(
   }))
 
   const catMap = new Map<string, number>()
+  const linkedCardPurchaseIds = new Set<string>()
 
   for (const t of txs || []) {
+    if (t.related_card_purchase_id) {
+      linkedCardPurchaseIds.add(t.related_card_purchase_id)
+    }
     if (t.is_transfer) continue
-    const tMonth = new Date(t.transaction_date).getMonth()
+    const tMonth = Number(t.transaction_date.slice(5, 7)) - 1
+    if (tMonth < 0 || tMonth > 11) continue
 
     if (t.transaction_type === 'income') {
       monthlyTrends[tMonth].income += Number(t.amount)
@@ -546,6 +577,18 @@ export async function getFinancialReportsData(
       if (t.category_id) {
         catMap.set(t.category_id, (catMap.get(t.category_id) || 0) + Number(t.amount))
       }
+    }
+  }
+
+  for (const cp of cardPurchases || []) {
+    if (linkedCardPurchaseIds.has(cp.id)) continue
+    const pMonth = Number(cp.purchase_date.slice(5, 7)) - 1
+    if (pMonth < 0 || pMonth > 11) continue
+
+    const amount = Number(cp.total_amount)
+    monthlyTrends[pMonth].expenses += amount
+    if (cp.category_id) {
+      catMap.set(cp.category_id, (catMap.get(cp.category_id) || 0) + amount)
     }
   }
 
