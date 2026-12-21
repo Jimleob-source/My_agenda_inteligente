@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  createAccountPocket,
   createDefaultExpenseCategories,
   createFinancialAccount,
   createFinancialCategory,
   createFinancialTransaction,
   createSavingsGoal,
+  deleteAccountPocket,
   deleteFinancialTransaction,
   getFinancialOverviewSummary,
   getMonthlyBudget,
@@ -14,9 +16,13 @@ import {
   getUserSavingsGoals,
   getUserTransactions,
   saveMonthlyBudget,
+  transferBetweenAccounts,
+  updateAccountPocket,
   updateFinancialAccount,
   updateFinancialTransaction,
   updateSavingsGoal,
+  type AccountPocketInsert,
+  type AccountPocketUpdate,
   type FinancialAccountInsert,
   type FinancialAccountUpdate,
   type FinancialCategoryInsert,
@@ -59,6 +65,49 @@ export function useUpdateAccount() {
   return useMutation({
     mutationFn: ({ id, updates }: { id: string; updates: FinancialAccountUpdate }) =>
       updateFinancialAccount(id, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.accounts })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.transactions })
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.summary })
+    },
+  })
+}
+
+export function useCreateAccountPocket() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (pocket: AccountPocketInsert) => createAccountPocket(pocket),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.accounts })
+    },
+  })
+}
+
+export function useUpdateAccountPocket() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, updates }: { id: string; updates: AccountPocketUpdate }) =>
+      updateAccountPocket(id, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.accounts })
+    },
+  })
+}
+
+export function useDeleteAccountPocket() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => deleteAccountPocket(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.accounts })
+    },
+  })
+}
+
+export function useTransferBetweenAccounts() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: transferBetweenAccounts,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.accounts })
       queryClient.invalidateQueries({ queryKey: FINANCE_KEYS.transactions })

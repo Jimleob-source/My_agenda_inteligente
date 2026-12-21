@@ -2,12 +2,14 @@ import { format, parseISO, startOfMonth, subDays } from 'date-fns'
 import { es } from 'date-fns/locale'
 import {
   ArrowDownRight,
+  ArrowLeftRight,
   ArrowUpRight,
   Banknote,
   CreditCard,
   ExternalLink,
   History,
   Pencil,
+  PiggyBank,
   Plus,
   ShieldCheck,
   Wallet,
@@ -46,6 +48,8 @@ import {
   useUserAccounts,
   useUserTransactions,
 } from '../hooks/use-finance'
+import { AccountPocketsDialog } from './components/account-pockets-dialog'
+import { AccountTransferDialog } from './components/account-transfer-dialog'
 
 type AccountMovementsPeriod = 'last_30_days' | 'this_month' | 'last_90_days' | 'all'
 
@@ -74,6 +78,8 @@ export function FinanceAccountsPage() {
   const [isOpen, setIsOpen] = useState(false)
   const [editingAccount, setEditingAccount] = useState<FinancialAccountWithBalance | null>(null)
   const [viewingAccount, setViewingAccount] = useState<FinancialAccountWithBalance | null>(null)
+  const [pocketsAccountId, setPocketsAccountId] = useState<string | null>(null)
+  const [isTransferOpen, setIsTransferOpen] = useState(false)
   const [movementsPeriod, setMovementsPeriod] = useState<AccountMovementsPeriod>('last_30_days')
   const [balanceMode, setBalanceMode] = useState<'initial' | 'current'>('initial')
   const [name, setName] = useState('')
@@ -101,6 +107,12 @@ export function FinanceAccountsPage() {
   const isSaving = createAccountMutation.isPending || updateAccountMutation.isPending
 
   const totalBalance = accounts.reduce((acc, item) => acc + Number(item.current_balance || 0), 0)
+  const totalPocketsBalance = accounts.reduce(
+    (acc, item) => acc + Number(item.pockets_balance || 0),
+    0,
+  )
+  const hasCashAccount = accounts.some((acc) => acc.account_type === 'cash')
+  const pocketsAccount = accounts.find((acc) => acc.id === pocketsAccountId) ?? null
 
   const formatCurrency = (val: number, curr = 'COP') => {
     return new Intl.NumberFormat('es-CO', {
@@ -116,6 +128,17 @@ export function FinanceAccountsPage() {
     setName('')
     setInstitution('')
     setAccountType('savings')
+    setBalanceInput('')
+    setCurrency('COP')
+    setIsOpen(true)
+  }
+
+  const handleOpenCreateCash = () => {
+    setEditingAccount(null)
+    setBalanceMode('initial')
+    setName('Efectivo')
+    setInstitution('Efectivo')
+    setAccountType('cash')
     setBalanceInput('')
     setCurrency('COP')
     setIsOpen(true)
@@ -221,10 +244,24 @@ export function FinanceAccountsPage() {
         title="Cuentas financieras"
         description="Gestiona tus cuentas bancarias, billeteras digitales y efectivo."
         actions={
-          <Button onClick={handleOpenCreate}>
-            <Plus className="mr-1.5 h-4 w-4" />
-            Nueva cuenta
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {accounts.length >= 2 ? (
+              <Button variant="outline" onClick={() => setIsTransferOpen(true)}>
+                <ArrowLeftRight className="mr-1.5 h-4 w-4" />
+                Transferir
+              </Button>
+            ) : null}
+            {!hasCashAccount ? (
+              <Button variant="outline" onClick={handleOpenCreateCash}>
+                <Banknote className="mr-1.5 h-4 w-4" />
+                + Efectivo
+              </Button>
+            ) : null}
+            <Button onClick={handleOpenCreate}>
+              <Plus className="mr-1.5 h-4 w-4" />
+              Nueva cuenta
+            </Button>
+          </div>
         }
       />
 
@@ -245,6 +282,9 @@ export function FinanceAccountsPage() {
             <p className="text-xs text-muted-foreground mt-1">
               Consolidado disponible de {accounts.length} cuentas activas (saldo inicial + ingresos -
               gastos)
+              {totalPocketsBalance > 0
+                ? ` · Incluye ${formatCurrency(totalPocketsBalance)} reservados en bolsillos`
+                : ''}
             </p>
           </CardContent>
         </Card>
@@ -362,9 +402,45 @@ export function FinanceAccountsPage() {
                         </>
                       ) : null}
                     </div>
+
+                    {acc.pockets.length > 0 ? (
+                      <div className="mt-3 space-y-1.5 rounded-lg border bg-muted/25 p-2.5 text-[11px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-muted-foreground">
+                            Libre:{' '}
+                            <strong
+                              className={
+                                acc.free_balance < 0
+                                  ? 'text-rose-600 dark:text-rose-400 tabular-nums'
+                                  : 'text-foreground tabular-nums'
+                              }
+                            >
+                              {formatCurrency(acc.free_balance, acc.currency)}
+                            </strong>
+                          </span>
+                          <span className="text-muted-foreground">
+                            Bolsillos:{' '}
+                            <strong className="text-primary tabular-nums">
+                              {formatCurrency(acc.pockets_balance, acc.currency)}
+                            </strong>
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                          {acc.pockets.map((pocket) => (
+                            <Badge
+                              key={pocket.id}
+                              variant="secondary"
+                              className="text-[10px] font-normal px-1.5 py-0"
+                            >
+                              {pocket.name}: {formatCurrency(Number(pocket.balance), acc.currency)}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
 
-                  <div className="mt-4 flex items-center gap-2 border-t border-border pt-3">
+                  <div className="mt-4 flex items-center gap-1.5 border-t border-border pt-3">
                     <Button
                       type="button"
                       variant="outline"
@@ -377,20 +453,35 @@ export function FinanceAccountsPage() {
                       }}
                     >
                       <History className="mr-1.5 size-3.5" />
-                      Ver movimientos
+                      Movimientos
                     </Button>
                     <Button
                       type="button"
-                      variant="ghost"
+                      variant="outline"
                       size="sm"
                       className="text-xs"
                       onClick={(e) => {
                         e.stopPropagation()
-                        handleOpenEdit(acc)
+                        setPocketsAccountId(acc.id)
                       }}
                     >
-                      <Pencil className="mr-1 size-3.5" />
-                      Editar
+                      <PiggyBank className="mr-1 size-3.5" />
+                      Bolsillos
+                      {acc.pockets.length > 0 ? ` (${acc.pockets.length})` : ''}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleOpenEdit(acc)
+                      }}
+                      title="Editar cuenta"
+                      aria-label={`Editar ${acc.name}`}
+                    >
+                      <Pencil className="size-3.5" />
                     </Button>
                   </div>
                 </CardContent>
@@ -708,6 +799,17 @@ export function FinanceAccountsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <AccountPocketsDialog
+        account={pocketsAccount}
+        onOpenChange={(open) => !open && setPocketsAccountId(null)}
+      />
+
+      <AccountTransferDialog
+        open={isTransferOpen}
+        onOpenChange={setIsTransferOpen}
+        accounts={accounts}
+      />
     </div>
   )
 }

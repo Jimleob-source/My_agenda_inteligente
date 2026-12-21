@@ -5,10 +5,17 @@ export type FinancialAccount = Database['public']['Tables']['financial_accounts'
 export type FinancialAccountInsert = Database['public']['Tables']['financial_accounts']['Insert']
 export type FinancialAccountUpdate = Database['public']['Tables']['financial_accounts']['Update']
 
+export type AccountPocket = Database['public']['Tables']['account_pockets']['Row']
+export type AccountPocketInsert = Database['public']['Tables']['account_pockets']['Insert']
+export type AccountPocketUpdate = Database['public']['Tables']['account_pockets']['Update']
+
 export interface FinancialAccountWithBalance extends FinancialAccount {
   current_balance: number
   total_income: number
   total_expenses: number
+  pockets: AccountPocket[]
+  pockets_balance: number
+  free_balance: number
 }
 
 export type FinancialCategory = Database['public']['Tables']['financial_categories']['Row']
@@ -71,16 +78,25 @@ export async function getUserAccounts(userId: string): Promise<FinancialAccountW
   if (!accounts || accounts.length === 0) return []
 
   const accountIds = accounts.map((a) => a.id)
-  const { data: txs, error: txError } = await supabase
-    .from('financial_transactions')
-    .select('account_id, amount, transaction_type')
-    .eq('user_id', userId)
-    .in('account_id', accountIds)
+  const [txRes, pocketsRes] = await Promise.all([
+    supabase
+      .from('financial_transactions')
+      .select('account_id, amount, transaction_type')
+      .eq('user_id', userId)
+      .in('account_id', accountIds),
+    supabase
+      .from('account_pockets')
+      .select('*')
+      .eq('user_id', userId)
+      .eq('active', true)
+      .in('account_id', accountIds)
+      .order('name', { ascending: true }),
+  ])
 
-  if (txError) throw new Error(txError.message)
+  if (txRes.error) throw new Error(txRes.error.message)
 
   const totalsByAccount = new Map<string, { income: number; expenses: number }>()
-  for (const tx of txs || []) {
+  for (const tx of txRes.data || []) {
     if (!tx.account_id) continue
     const prev = totalsByAccount.get(tx.account_id) ?? { income: 0, expenses: 0 }
     if (tx.transaction_type === 'income') {
@@ -91,16 +107,99 @@ export async function getUserAccounts(userId: string): Promise<FinancialAccountW
     totalsByAccount.set(tx.account_id, prev)
   }
 
+  const pocketsByAccount = new Map<string, AccountPocket[]>()
+  if (!pocketsRes.error && pocketsRes.data) {
+    for (const pocket of pocketsRes.data) {
+      const list = pocketsByAccount.get(pocket.account_id) || []
+      list.push(pocket)
+      pocketsByAccount.set(pocket.account_id, list)
+    }
+  }
+
   return accounts.map((acc) => {
     const totals = totalsByAccount.get(acc.id) ?? { income: 0, expenses: 0 }
     const initial = Number(acc.initial_balance || 0)
+    const currentBalance = initial + totals.income - totals.expenses
+    const pockets = pocketsByAccount.get(acc.id) || []
+    const pocketsBalance = pockets.reduce((sum, p) => sum + Number(p.balance || 0), 0)
+
     return {
       ...acc,
       total_income: totals.income,
       total_expenses: totals.expenses,
-      current_balance: initial + totals.income - totals.expenses,
+      current_balance: currentBalance,
+      pockets,
+      pockets_balance: pocketsBalance,
+      free_balance: currentBalance - pocketsBalance,
     }
   })
+}
+
+export async function createAccountPocket(pocket: AccountPocketInsert): Promise<AccountPocket> {
+  const supabase = requireSupabaseClient()
+  const { data, error } = await supabase.from('account_pockets').insert(pocket).select().single()
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function updateAccountPocket(
+  id: string,
+  updates: AccountPocketUpdate,
+): Promise<AccountPocket> {
+  const supabase = requireSupabaseClient()
+  const { data, error } = await supabase
+    .from('account_pockets')
+    .update({ ...updates, updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .select()
+    .single()
+  if (error) throw new Error(error.message)
+  return data
+}
+
+export async function deleteAccountPocket(id: string): Promise<void> {
+  const supabase = requireSupabaseClient()
+  const { error } = await supabase.from('account_pockets').delete().eq('id', id)
+  if (error) throw new Error(error.message)
+}
+
+export async function transferBetweenAccounts(params: {
+  userId: string
+  fromAccountId: string
+  fromAccountName: string
+  toAccountId: string
+  toAccountName: string
+  amount: number
+  date: string
+  notes?: string
+}): Promise<void> {
+  const supabase = requireSupabaseClient()
+  const noteSuffix = params.notes?.trim() ? ` (${params.notes.trim()})` : ''
+
+  const { error } = await supabase.from('financial_transactions').insert([
+    {
+      user_id: params.userId,
+      account_id: params.fromAccountId,
+      transaction_type: 'expense',
+      amount: params.amount,
+      transaction_date: params.date,
+      description: `Transferencia a ${params.toAccountName}${noteSuffix}`,
+      is_transfer: true,
+      notes: params.notes?.trim() || null,
+    },
+    {
+      user_id: params.userId,
+      account_id: params.toAccountId,
+      transaction_type: 'income',
+      amount: params.amount,
+      transaction_date: params.date,
+      description: `Transferencia desde ${params.fromAccountName}${noteSuffix}`,
+      is_transfer: true,
+      notes: params.notes?.trim() || null,
+    },
+  ])
+
+  if (error) throw new Error(error.message)
 }
 
 export async function createFinancialAccount(

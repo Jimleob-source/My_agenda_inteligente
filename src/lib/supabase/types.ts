@@ -8,6 +8,50 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_pockets: {
+        Row: {
+          account_id: string
+          active: boolean
+          balance: number
+          created_at: string
+          id: string
+          name: string
+          target_amount: number | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          account_id: string
+          active?: boolean
+          balance?: number
+          created_at?: string
+          id?: string
+          name: string
+          target_amount?: number | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          account_id?: string
+          active?: boolean
+          balance?: number
+          created_at?: string
+          id?: string
+          name?: string
+          target_amount?: number | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: 'account_pockets_account_id_fkey'
+            columns: ['account_id']
+            isOneToOne: false
+            referencedRelation: 'financial_accounts'
+            referencedColumns: ['id']
+          },
+        ]
+      }
       assignment_participants: {
         Row: {
           assignment_id: string
